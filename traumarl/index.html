@@ -117,6 +117,12 @@
 	#touch-look svg { display: block; margin: auto; }
 	.touch-layout #menu .row { min-height: 40px; align-items: center; }
 	.touch-layout #menu { max-width: calc(100vw - 12px); }
+	#read-log { width: min(94vw, 680px); max-height: 85dvh; padding: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+	#read-log::backdrop { background: #000a; }
+	#read-log header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+	#read-log h2 { margin: 0; font-size: 16px; }
+	#read-log button { min-height: 44px; }
+	#read-log-lines { max-height: 63dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, monospace; }
 </style>
 </head>
 <body>
@@ -160,6 +166,11 @@
 		<button id="touch-back" hidden>Back</button>
 	</div>
 </div>
+
+<dialog id="read-log" aria-labelledby="read-log-title">
+	<header><h2 id="read-log-title">Logs</h2><button id="read-log-close">Close</button></header>
+	<pre id="read-log-lines" tabindex="0" autofocus></pre>
+</dialog>
 
 <div id="help" hidden>
 	<div class="panel" role="dialog" aria-label="TraumaRL guide">
