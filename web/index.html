@@ -123,6 +123,11 @@
 		border-bottom: 1px solid var(--line); color: var(--accent); overflow-wrap: anywhere;
 	}
 	#map > #touch-target { position: absolute; z-index: 3; right: 0; top: 0; max-width: 45%; background: var(--panel); }
+	#touch-location { position: relative; display: flex; align-items: center; min-height: 44px; min-width: 0; }
+	#touch-location > #touch-target { position: absolute; inset: 0; z-index: 1; align-items: center; padding: 0 0 0 4px; background: var(--panel); }
+	#touch-location:has(#touch-target:not([hidden])) > .touch-status-row { visibility: hidden; }
+	#touch-location [aria-live] { min-width: 0; }
+	#touch-location #target-name, #touch-location #target-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	#target-summary { color: var(--text); font-size: 12px; }
 	#target-help { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: 0; }
 	.touch-layout #target-help { min-height: 44px; min-width: 36px; }
@@ -167,12 +172,20 @@
 		#touch-weapons-dock .equipment-group { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 	}
 	@media (orientation: landscape) {
-		.touch-layout { --touch-rail: clamp(196px, 32vw, 310px); --touch-log: 48px; }
-		.touch-layout #t-status { bottom: var(--touch-actions) !important; }
+		.touch-layout { --touch-rail: clamp(196px, 32vw, 310px); --touch-log: 38px; --touch-actions: 44px; }
+		.touch-layout #t-status { bottom: 0 !important; }
+		.touch-layout #touch-bar { right: var(--touch-rail); }
 		.touch-layout #t-msg { right: var(--touch-rail) !important; }
 		.touch-layout .touch-meter-label { display: inline-block; min-width: 24px; margin-right: 4px; }
 		.touch-layout .equipment-slot { min-height: 40px; }
 		.touch-layout .weapon-slots { gap: 4px; margin-block: 2px; }
+		.touch-layout #stat .equipment-slot { padding: 2px; }
+		.touch-layout #stat .equipment-slot img { width: 28px; height: 28px; }
+		.touch-layout #stat .equipment-label { margin-top: 2px; }
+	}
+	@media (orientation: landscape) and (min-width: 700px) {
+		.touch-layout .weapon-slots .equipment-group { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+		.touch-layout .equipment-label + .equipment-group { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 	}
 	#touch-bar button { flex: 1; padding-inline: 5px; }
 	#touch-bar [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
@@ -275,6 +288,8 @@
 <dialog id="touch-settings" aria-labelledby="touch-settings-title">
 	<form method="dialog">
 		<h2 id="touch-settings-title">Settings</h2>
+		<label class="appearance-option">Map zoom <select id="touch-zoom"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
+		<button type="button" id="touch-fullscreen" hidden>Fullscreen</button>
 		<label class="appearance-option">Borders <select id="appearance-borders"><option value="native">Thin gray</option><option value="ascii">Classic ASCII</option></select></label>
 		<label class="appearance-option">Font <select id="appearance-font"><option value="native">Readable</option><option value="classic">Original Alexis</option></select></label>
 		<label><input type="checkbox" id="touch-sound"> Sound effects</label>

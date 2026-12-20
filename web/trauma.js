@@ -20,6 +20,7 @@ const SLOT = 48, NSLOT = 64, SPR = 16;   /* sheet sprite size: TraumaSprites.png
    The WM keeps the map's size like every window's (state.fs.map, 8..11); here it is a step:
    8 -> 16 px, 9 -> 32, 10 -> 48, 11 -> 64. */
 const MAPSTEP0 = 8, MAPSTEPS = 4;
+const touchZoomLevels = [1, 1.5, 2, 3, 4];
 let touchZoom = 1;
 const mapCell = () => touchLayout ? SPR * touchZoom : SPR * (Math.max(0, Math.min(MAPSTEPS - 1, (wm && wm.zoomed('map') || MAPSTEP0) - MAPSTEP0)) + 1);
 const portraitQuery = matchMedia('(orientation: portrait)');
@@ -337,8 +338,9 @@ function setupTouch() {
 
 		const mid = midpoint();
 		const previousZoom = touchZoom;
-		if (mid.span >= gesture.stepSpan * zoomThreshold && touchZoom < MAPSTEPS) touchZoom++;
-		else if (mid.span <= gesture.stepSpan / zoomThreshold && touchZoom > 1) touchZoom--;
+		const step = touchZoomLevels.indexOf(touchZoom);
+		if (mid.span >= gesture.stepSpan * zoomThreshold && step < touchZoomLevels.length - 1) touchZoom = touchZoomLevels[step + 1];
+		else if (mid.span <= gesture.stepSpan / zoomThreshold && step > 0) touchZoom = touchZoomLevels[step - 1];
 		if (touchZoom !== previousZoom) gesture.stepSpan = Math.max(mid.span, 1);
 
 		if (!gesture.last && touchZoom === previousZoom
@@ -441,7 +443,7 @@ function updateEquipmentSlots(i) {
 		button.disabled = /^[1-9]$/.test(key) && (!canUse || unavailable);
 		button.setAttribute('aria-disabled', !canUse || unavailable);
 		button.title = name ? name + ' (' + key + ')' + (unavailable ? ' — unavailable' : '') : 'Weapon slot ' + key + ' (unavailable)';
-		if (!touchLayout && wetwareHelp[key]) button.title += ' · Right-click for help';
+		if (!touchLayout && name) button.title += ' · Right-click for help';
 		button.setAttribute('aria-label', name || 'Unavailable weapon slot ' + key);
 		button.setAttribute('aria-pressed', active);
 	}
@@ -451,6 +453,17 @@ const meterHelp = {
 	'SD:': ['Shield', 'The shield absorbs damage before health. It recharges when it is active and you are not taking shield damage.'],
 	'EN:': ['Energy', 'Active wetware uses energy each turn. At zero energy it switches off. Energy recovers after a short recharge delay.'],
 	'Am:': ['Ammo', 'Shots use ammunition. For consumable equipment this meter shows how many uses you have left.']
+};
+const weaponHelp = {
+	1: 'Attack an adjacent target by moving into its tile.',
+	2: 'A ranged weapon that uses ammunition. Select it, then aim at a target.',
+	3: 'Fires a spread that can hit several targets at close range.',
+	4: 'A ranged weapon that uses ammunition. Select it, then aim at a target.',
+	5: 'A ranged weapon that uses ammunition. Select it, then aim at a target.',
+	6: 'Explodes at the selected tile and damages nearby targets.',
+	7: 'Disrupts nearby robots when thrown at a tile.',
+	8: 'Draws nearby robots toward the sound.',
+	9: 'A consumable that restores health.'
 };
 const wetwareHelp = {
 	a: 'Improves your accuracy.',
@@ -494,8 +507,12 @@ function makeEquipmentGroup(slots, weapon) {
 		button.className = 'equipment-slot ' + (weapon ? 'weapon-slot' : 'wetware-slot');
 		button.dataset.equipmentKey = key;
 		button.append(icon(spriteId, color));
-		if (!weapon) addContextHelp(button, () =>
-			showInfo(button.getAttribute('aria-label'), 'Wetware', wetwareHelp[key] + ' Uses energy while active.'));
+		addContextHelp(button, () => {
+			const name = button.getAttribute('aria-label');
+			if (!name || name.startsWith('Unavailable weapon slot')) return;
+			const description = weapon ? weaponHelp[key] : wetwareHelp[key] + ' Uses energy while active.';
+			showInfo(name, weapon ? '' : 'Wetware', description);
+		});
 		button.onclick = () => {
 			if (button.getAttribute('aria-disabled') === 'true' || (!info.atCmd && !info.aimMode) || info.full || info.menu) return;
 			if (!weapon) sendMapControl('Key' + key.toUpperCase(), key);
@@ -516,7 +533,10 @@ function status(rows) {
 	const portrait = portraitTouch();
 	const k = JSON.stringify([portrait, rows]), pre = $('stat'), dock = $('touch-weapons-dock');
 	if (pre._k === k) return;
-	pre._k = k; pre.replaceChildren(); dock.replaceChildren();
+	pre._k = k;
+	const target = $('touch-target');
+	if (pre.contains(target)) $('statb').prepend(target);
+	pre.replaceChildren(); dock.replaceChildren();
 	const vitals = portrait ? document.createElement('div') : pre;
 	const gear = portrait ? document.createElement('div') : pre;
 	if (portrait) {
@@ -588,6 +608,13 @@ function status(rows) {
 			}
 		}
 		if (row === pre) return;
+		if (touchLayout && i === 2) {
+			const location = document.createElement('div');
+			location.id = 'touch-location';
+			location.append(row);
+			gear.append(location);
+			return;
+		}
 		if (!portrait) { pre.append(row); return; }
 		const label = hint?.[0].trim();
 		const previousLabel = rows[i - 1]?.find(([text]) => text === 'SD:' || text === 'EN:');
@@ -730,7 +757,7 @@ function openTargetInfo() {
 function updateTarget(i) {
 	if (i.readLog || i.sceneLines) return;
 	const target = $('touch-target');
-	const parent = portraitTouch() || (!touchLayout && wm.mode() === 'single') ? $('map') : $('statb');
+	const parent = touchLayout ? $('touch-location') || $('statb') : wm.mode() === 'single' ? $('map') : $('statb');
 	if (target.parentElement !== parent) parent.prepend(target);
 	target.hidden = !i.targetName;
 	for (const [id, value] of [['target-name', i.targetName], ['target-summary', i.targetSummary]]) {
@@ -739,7 +766,6 @@ function updateTarget(i) {
 	$('target-help').hidden = !i.targetDetails;
 }
 function update(i) {
-	updateTarget(i);
 	updateReadLog(i.readLog, i.readingKeyCards, i.sceneLines, i.sceneTitle);
 	const prompt = i.full ? '' : i.prompt || '';
 	RvipWM.prompt.text(touchLayout ? stripKeyboardAimHint(prompt) : prompt);
@@ -749,6 +775,7 @@ function update(i) {
 		if (text) RvipWM.log($('log'), text);
 	}
 	if (i.status) status(i.status);
+	updateTarget(i);
 	updateEquipmentSlots(i);
 	if (i.inv) inventory(i.inv);
 	menu(i.menu);
@@ -784,6 +811,9 @@ function applyAppearance() {
 }
 function openSettings() {
 	$('touch-sound').checked = L.sound;
+	$('touch-zoom').value = touchZoom;
+	$('touch-fullscreen').hidden = !document.fullscreenEnabled;
+	$('touch-fullscreen').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
 	$('appearance-borders').value = L.uiBorders || 'native';
 	$('appearance-font').value = L.uiFont || 'native';
 	$('touch-settings').showModal();
@@ -837,6 +867,19 @@ function bar() {
 	};
 	document.querySelectorAll('.win, #read-log, #touch-settings, #target-info, #help .panel, #overlay .card').forEach(addAsciiFrame);
 	$('btn-settings').onclick = openSettings;
+	$('touch-zoom').onchange = e => {
+		touchZoom = Number(e.currentTarget.value);
+		redraw();
+	};
+	$('touch-fullscreen').onclick = async () => {
+		$('touch-settings').close();
+		try {
+			if (document.fullscreenElement) await document.exitFullscreen();
+			else await document.documentElement.requestFullscreen();
+		} catch {
+			app.status('Fullscreen is unavailable in this browser.');
+		}
+	};
 	$('appearance-borders').onchange = e => { L.uiBorders = e.currentTarget.value; applyAppearance(); saveLayout(true); };
 	$('appearance-font').onchange = e => { L.uiFont = e.currentTarget.value; applyAppearance(); saveLayout(true); };
 	$('touch-scene').onclick = () => sendKey('Enter', 'Enter', '');
