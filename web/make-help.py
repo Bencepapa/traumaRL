@@ -64,7 +64,7 @@ TIPS = '''<ul>
 
 TOUCH = '''<ul>
 <li><strong>Move.</strong> Tap a neighboring tile for one step. Drag in any of eight directions and hold to keep stepping. Drag with two fingers to pan the map, or pinch to zoom from 1× to 4×.</li>
-<li><strong>Follow a route.</strong> Tap a known distant tile to preview the blue route. Tap the destination again to walk. The walk stops when an enemy comes into view or you tap again. For an elevator or escape pod, you stop next to it. Tap it once more to use it.</li>
+<li><strong>Follow a route.</strong> Tap a known distant tile to preview the blue route. Tap the destination again to walk. The walk stops when an enemy comes into view or you tap again. You stop next to a known exit or a visible stationary target. Tap it again to use the exit or attack the target.</li>
 <li><strong>Fight and examine.</strong> Tap an equipment icon to equip it. For a grenade, press <em>Throw</em>, select a tile, then press <em>Throw</em> again. For a gun, tap its icon again or press <em>Fire</em> to aim. Tap a different enemy to select it. Press <em>Fire</em> or tap the equipped gun or selected enemy to shoot. Tap the magnifier, then a tile, to examine it.</li>
 <li><strong>Get help in place.</strong> Tap an HP, shield, energy, or ammo row for an explanation. Tap wetware to toggle it, or hold its icon to learn what it does. The <kbd>?</kbd> beside a selected creature or piece of cover opens more information.</li>
 <li><strong>Read messages and logs.</strong> Tap the message strip to expand or collapse it. Open collected logs and key cards from <em>Menu → Read logs</em> and <em>Menu → Key cards</em>. Tap the log to dismiss it.</li>

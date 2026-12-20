@@ -14,6 +14,7 @@ namespace RogueBasin
         bool autoSwallowKeyUp;
         readonly List<Point> route = new List<Point>();
         Point routeStart, routeTarget;
+        Monster routeCreature;
         int routeLevel = -1;
         public IReadOnlyList<Point> RvipRoute => route;
         public Point RvipRouteTarget => routeTarget;
@@ -88,6 +89,7 @@ namespace RogueBasin
         {
             route.Clear();
             routeTarget = null;
+            routeCreature = null;
             Screen.Instance.NeedsUpdate = true;
         }
 
@@ -135,7 +137,10 @@ namespace RogueBasin
             var mons = AutoVisibleMonsters();
             if (autoMode == AutoMode.Route)
             {
-                var enemy = mons.FirstOrDefault(m => !m.Passive && !m.Charmed);
+                if (routeCreature != null && (!routeCreature.Alive || routeCreature.LocationMap != routeTarget
+                    || !mons.Contains(routeCreature)))
+                { AutoStop(null); return false; }
+                var enemy = mons.FirstOrDefault(m => m != routeCreature && !m.Passive && !m.Charmed);
                 if (enemy != null) { AutoStop("In view: " + enemy.SingleDescription + "."); return false; }
                 return RouteStep(d, p, lvl, mons);
             }
@@ -219,14 +224,15 @@ namespace RogueBasin
             var player = dungeon.Player;
             int level = player.LocationLevel;
             var monsters = AutoVisibleMonsters();
-            if (monsters.Any(m => !m.Passive && !m.Charmed))
+            var stationary = monsters.FirstOrDefault(m => m.LocationMap == target && !m.Charmed && (m is MonsterNullAI || !m.CanMove()));
+            if (monsters.Any(m => m != stationary && !m.Passive && !m.Charmed))
             {
                 ClearRoute();
                 Game.MessageQueue.AddMessage("Can't follow a route with an enemy in sight.");
                 return;
             }
 
-            if (route.Count > 0 && routeTarget == target && routeStart == player.LocationMap && routeLevel == level)
+            if (route.Count > 0 && routeTarget == target && routeStart == player.LocationMap && routeLevel == level && routeCreature == stationary)
             {
                 autoMode = AutoMode.Route;
                 autoLevel = level;
@@ -240,8 +246,9 @@ namespace RogueBasin
             var map = dungeon.Levels[level];
             if (!map.mapSquares[target.x, target.y].SeenByPlayer) return;
             var occupied = new HashSet<Point>(monsters.Select(m => m.LocationMap));
-            bool approach = IsRouteExit(dungeon, level, target);
-            if ((!approach && !AutoPassable(dungeon, player, level, target)) || occupied.Contains(target)) return;
+            bool approach = stationary != null || IsRouteExit(dungeon, level, target);
+            if ((!approach && !AutoPassable(dungeon, player, level, target))
+                || (stationary == null && occupied.Contains(target))) return;
             route.AddRange(FindAutoPath(player.LocationMap,
                 pt => !occupied.Contains(pt) && AutoPassable(dungeon, player, level, pt),
                 pt => approach ? Utility.GetDistanceBetween(pt, target) < 1.5 : pt == target, pt => true));
@@ -251,6 +258,7 @@ namespace RogueBasin
                 return;
             }
             routeTarget = target;
+            routeCreature = stationary;
             routeStart = player.LocationMap;
             routeLevel = level;
         }
@@ -261,7 +269,8 @@ namespace RogueBasin
             if (route.Count > 0 && route[0] == start) route.RemoveAt(0);
             if (route.Count == 0)
             {
-                var message = IsRouteExit(dungeon, level, routeTarget) ? "Select the exit again to use it." : null;
+                var message = routeCreature != null ? "Select " + routeCreature.SingleDescription + " again to attack."
+                    : IsRouteExit(dungeon, level, routeTarget) ? "Select the exit again to use it." : null;
                 AutoStop(message);
                 return false;
             }

@@ -5,11 +5,13 @@
 - Keep blue route previews and second-click confirmation on mouse and touchscreen.
 - Route to known elevators and the escape pod. Stop at an adjacent tile and leave the interaction to the player.
 - Keep movement interruptible by input, visible enemies, failed steps and scene changes. Continue through ordinary doors and locks the player can open.
+- Approach visible stationary enemies without automatically attacking them.
 - Check normal doors, locked doors, elevator approaches and interruptions during a full phone playthrough.
 
 ## Presentation
 
 - Prototype optional connected walls as a renderer setting. Keep doors and locks distinct and compare readability in corridors and rooms at each zoom level.
+- Show a brief projectile trace at each piece of cover it passes through. Distinguish soft cover from hard cover and let the dust linger and disperse over one to two seconds.
 - Add short cues for EMP and stun before experimenting with idle animation. Keep tactical effects readable on a phone.
 - Evaluate recorded or designed sound effects and a separate music setting. Check audibility and let players control both independently.
 

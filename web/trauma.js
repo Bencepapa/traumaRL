@@ -22,8 +22,10 @@ const SLOT = 48, NSLOT = 64, SPR = 16;   /* sheet sprite size: TraumaSprites.png
 const MAPSTEP0 = 8, MAPSTEPS = 4;
 let touchZoom = 1;
 const mapCell = () => touchLayout ? SPR * touchZoom : SPR * (Math.max(0, Math.min(MAPSTEPS - 1, (wm && wm.zoomed('map') || MAPSTEP0) - MAPSTEP0)) + 1);
+const portraitQuery = matchMedia('(orientation: portrait)');
 const touchLayout = new URLSearchParams(location.search).get('touch') === '1' || matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch-layout', touchLayout);
+const portraitTouch = () => touchLayout && portraitQuery.matches;
 let drawnMap = null;
 const upstreamSite = location.hostname === 'ruzzoli.de';
 const DB = RvipApp.dir + '/files';
@@ -264,7 +266,16 @@ function setupMessages() {
 }
 
 function setupTouch() {
-	if (touchLayout) setupMessages();
+	if (touchLayout) {
+		setupMessages();
+		portraitQuery.addEventListener('change', () => {
+			if (!lastStatusRows) return;
+			status(lastStatusRows);
+			updateEquipmentSlots(info);
+			updateTarget(info);
+			redraw();
+		});
+	}
 	const canvas = $('map').querySelector('canvas');
 	const pointers = new Map();
 	const tapSlop = 8, zoomThreshold = 1.24;
@@ -422,7 +433,7 @@ function equipmentRow(segs) {
 function updateEquipmentSlots(i) {
 	const canUse = !!(i.atCmd || i.aimMode) && !i.full && !i.menu;
 	const items = new Map((i.inv || []).filter(([, key]) => key).map(([label, key]) => [key, label]));
-	for (const button of $('stat').querySelectorAll('[data-equipment-key]')) {
+	for (const button of document.querySelectorAll('#stat [data-equipment-key], #touch-weapons-dock [data-equipment-key]')) {
 		const key = button.dataset.equipmentKey, label = items.get(key);
 		const active = / \((?:in hand|on)\)$/.test(label || '');
 		const unavailable = !label || label.endsWith(' (disabled)');
@@ -499,10 +510,20 @@ function makeEquipmentGroup(slots, weapon) {
 	return group;
 }
 /* ---------- text windows: lines and colours from the game ---------- */
+let lastStatusRows;
 function status(rows) {
-	const k = JSON.stringify(rows), pre = $('stat');
+	lastStatusRows = rows;
+	const portrait = portraitTouch();
+	const k = JSON.stringify([portrait, rows]), pre = $('stat'), dock = $('touch-weapons-dock');
 	if (pre._k === k) return;
-	pre._k = k; pre.replaceChildren();
+	pre._k = k; pre.replaceChildren(); dock.replaceChildren();
+	const vitals = portrait ? document.createElement('div') : pre;
+	const gear = portrait ? document.createElement('div') : pre;
+	if (portrait) {
+		vitals.className = 'portrait-vitals';
+		gear.className = 'portrait-gear';
+		pre.append(vitals, gear);
+	}
 	let weaponGrid;
 	const energy = touchLayout ? rows.findIndex(row => row.some(([text]) => text === 'EN:')) : -1;
 	const shield = touchLayout ? rows.findIndex(row => row.some(([text]) => text === 'SD:')) : -1;
@@ -518,7 +539,8 @@ function status(rows) {
 				const heading = document.createElement('div');
 				heading.className = 'equipment-label';
 				heading.textContent = 'Wetware';
-				pre.append(heading, makeEquipmentGroup(slots, false));
+				if (!portrait) gear.append(heading);
+				gear.append(makeEquipmentGroup(slots, false));
 				return;
 			}
 			if (!weaponGrid) {
@@ -526,7 +548,7 @@ function status(rows) {
 				weaponGrid.className = 'weapon-slots';
 				weaponGrid.setAttribute('role', 'group');
 				weaponGrid.setAttribute('aria-label', 'Weapons');
-				pre.append(weaponGrid);
+				(portrait ? dock : pre).append(weaponGrid);
 				const weapons = touchLayout ? rows.flatMap(equipmentRow).filter(([key]) => /^[1-9]$/.test(key)) : slots;
 				weaponGrid.append(makeEquipmentGroup(weapons, true));
 			} else if (!touchLayout) weaponGrid.append(makeEquipmentGroup(slots, true));
@@ -565,7 +587,12 @@ function status(rows) {
 				row.append(span);
 			}
 		}
-		if (row !== pre) pre.append(row);
+		if (row === pre) return;
+		if (!portrait) { pre.append(row); return; }
+		const label = hint?.[0].trim();
+		const previousLabel = rows[i - 1]?.find(([text]) => text === 'SD:' || text === 'EN:');
+		if (label === 'HP:' || label === 'SD:' || label === 'EN:' || previousLabel) vitals.append(row);
+		else if (label === 'Am:' || i === 1 || i === 2) gear.append(row);
 	});
 }
 function inventory(rows) {
@@ -703,7 +730,7 @@ function openTargetInfo() {
 function updateTarget(i) {
 	if (i.readLog || i.sceneLines) return;
 	const target = $('touch-target');
-	const parent = !touchLayout && wm.mode() === 'single' ? $('map') : $('statb');
+	const parent = portraitTouch() || (!touchLayout && wm.mode() === 'single') ? $('map') : $('statb');
 	if (target.parentElement !== parent) parent.prepend(target);
 	target.hidden = !i.targetName;
 	for (const [id, value] of [['target-name', i.targetName], ['target-summary', i.targetSummary]]) {
