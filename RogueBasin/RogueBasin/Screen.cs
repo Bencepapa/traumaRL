@@ -622,6 +622,7 @@ namespace RogueBasin {
         }
 
         public IReadOnlyList<string> RvipLogLines { get; private set; }
+        public bool RvipReadingKeyCards { get; private set; }
 
         public void PlayLog(LogEntry logEntry)
         {
@@ -1107,9 +1108,6 @@ namespace RogueBasin {
             if (ShowMsgHistory)
                 DrawMsgHistory();
 
-            if (ShowClueList)
-                DrawCluesList();
-
             if(MoviesToPlay())
                 PlayFirstMovieInQueue();
         }
@@ -1330,7 +1328,6 @@ namespace RogueBasin {
 
         public bool ShowMsgHistory { get; set; }
 
-        public bool ShowClueList { get; set; }
 
 
         enum Direction { up, down, none };
@@ -1409,13 +1406,13 @@ namespace RogueBasin {
         /// <summary>
         /// Draw the msg history and allow the player to scroll
         /// </summary>
-        private void DrawCluesList()
+        internal void DrawCluesList()
         {
             //Draw frame - same as inventory
             DrawFrame(inventoryTL.x, inventoryTL.y, inventoryTR.x - inventoryTL.x + 1, inventoryBL.y - inventoryTL.y + 1, true, mapFrameColor);
 
             //Draw title
-            PrintLineRect("Clue List", (inventoryTL.x + inventoryTR.x) / 2, inventoryTL.y, inventoryTR.x - inventoryTL.x, 1, LineAlignment.Center, titleColor);
+            PrintLineRect("Key cards", (inventoryTL.x + inventoryTR.x) / 2, inventoryTL.y, inventoryTR.x - inventoryTL.x, 1, LineAlignment.Center, titleColor);
 
             //Draw instructions
             PrintLineRect("Press (up) or (down) to scroll or (x) to exit", (inventoryTL.x + inventoryTR.x) / 2, inventoryBL.y, inventoryTR.x - inventoryTL.x, 1, LineAlignment.Center, titleColor);
@@ -1430,11 +1427,18 @@ namespace RogueBasin {
             var allPlayerClues = allPlayerClueItems.Select(i => i.ClueDescription);
             var noCluesForDoors = allPlayerClues.GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
 
-            var cluesForDoorsAsStrings = noCluesForDoors.Select(kv => "(" + kv.Value + ") " + kv.Key);
-            //var cluesForDoorsAsStrings = noCluesForDoors.Select(kv => "(" + kv.Value + ")");
-            
-            //Display list
-            DisplayStringList(inventoryListX, inventoryListW, inventoryListY, inventoryListH, new LinkedList<string>(cluesForDoorsAsStrings), normalMovieColor);
+            var keyCards = noCluesForDoors.Select(kv => "(" + kv.Value + ") " + kv.Key).ToList();
+            RvipLogLines = keyCards;
+            RvipReadingKeyCards = true;
+            try
+            {
+                DisplayStringList(inventoryListX, inventoryListW, inventoryListY, inventoryListH, new LinkedList<string>(keyCards), normalMovieColor);
+            }
+            finally
+            {
+                RvipLogLines = null;
+                RvipReadingKeyCards = false;
+            }
         }
 
         /// <summary>

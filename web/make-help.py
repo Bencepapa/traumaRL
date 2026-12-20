@@ -67,12 +67,13 @@ TOUCH = '''<ul>
 <li><strong>Follow a route.</strong> Tap a known distant tile to preview the blue route. Tap the destination again to walk. The walk stops when an enemy comes into view or you tap again.</li>
 <li><strong>Fight and examine.</strong> Tap a weapon icon to equip it. For a gun, tap its icon again or press <em>Fire</em> to aim. Tap a different enemy to select it. Press <em>Fire</em> or tap the equipped gun or selected enemy to shoot. Tap the magnifier, then a tile, to examine it.</li>
 <li><strong>Get help in place.</strong> Tap an HP, shield, energy, or ammo row for an explanation. Tap wetware to toggle it, or hold its icon to learn what it does. The <kbd>?</kbd> beside a selected creature or piece of cover opens more information.</li>
-<li><strong>Read messages and logs.</strong> Tap the message strip to expand or collapse it. Read collected logs under <em>Menu → Read logs</em>. Tap the log to dismiss it.</li>
+<li><strong>Read messages and logs.</strong> Tap the message strip to expand or collapse it. Open collected logs and key cards from <em>Menu → Read logs</em> and <em>Menu → Key cards</em>. Tap the log to dismiss it.</li>
 <li><strong>Settings.</strong> Open <em>Menu → Settings</em> for sound, save import and export, and independent choices for the readable or original font and thin gray or ASCII borders.</li>
 </ul>'''
 
 WEB = '''<h3>Desktop layout</h3><ul>
 <li>Map, Status, Messages and Inventory have separate windows. Drag their title bars to rearrange them, drag the gaps to resize them, or choose <em>One window</em> for the classic layout.</li>
+<li>Right-click or hold the left mouse button on a status meter or wetware icon to open its help.</li>
 <li>Use <em>Settings</em> for fonts and borders. Sound effects are off by default and can also be enabled from the <em>Audio</em> menu.</li>
 </ul>
 <h3>Loading</h3><p>The first visit may reload once while the browser sets up the game.</p>'''

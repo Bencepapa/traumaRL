@@ -69,6 +69,7 @@ namespace RogueBasin{
 			var scr = Screen.Instance;
 			if(scr == null) return;
 			if(scr.RvipLogLines != null){
+				if(scr.RvipReadingKeyCards) sb.Append(",\"readingKeyCards\":true");
 				sb.Append(",\"readLog\":[");
 				for(int j = 0; j < scr.RvipLogLines.Count; j++){
 					if(j > 0) sb.Append(',');

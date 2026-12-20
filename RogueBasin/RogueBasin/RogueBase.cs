@@ -557,8 +557,7 @@ namespace RogueBasin
                                     break;
 
                                 case Key.C:
-                                    SetClueScreen();
-                                    DisableClueScreen();
+                                    Screen.Instance.DrawCluesList();
                                     timeAdvances = false;
                                     break;
 
@@ -1899,16 +1898,6 @@ namespace RogueBasin
         private void DisableMsgHistoryScreen()
         {
             Screen.Instance.ShowMsgHistory = false;
-        }
-
-        private void SetClueScreen()
-        {
-            Screen.Instance.ShowClueList = true;
-        }
-
-        private void DisableClueScreen()
-        {
-            Screen.Instance.ShowClueList = false;
         }
 
         /// <summary>
