@@ -152,7 +152,7 @@ function draw() {
 	if (!scr || !sheetData || !wm) return;
 	const scene = $('touch-scene');
 	scene.hidden = !touchLayout || !info.full || !!info.readLog;
-	if (touchLayout && info.readLog) { drawnMap = null; return; }
+	if (info.readLog) { drawnMap = null; return; }
 	const showScene = !scene.hidden;
 	const cv = (showScene ? scene : $('map')).querySelector('canvas');
 	const C = info.stride || info.cols, S = 1 + info.layers * 3, cell = showScene ? SPR : mapCell();
@@ -170,7 +170,9 @@ function draw() {
 		const o = (x0 + x + (y0 + y) * C) * S, n = scr[o];
 		for (let l = 0; l < n; l++) { const p = o + 1 + l * 3; g.drawImage(sprite(scr[p], scr[p + 1], scr[p + 2]), x * cell, y * cell, cell, cell); }
 	}
-	g.font = Math.round(cell * 18 / SPR) + 'px alexis, monospace'; g.textBaseline = 'top';
+	const nativeScene = showScene && L.uiFont !== 'classic';
+	g.font = Math.round(cell * (nativeScene ? 14 : 18) / SPR) + (nativeScene ? 'px monospace' : 'px alexis, monospace');
+	g.textBaseline = 'top';
 	for (const [x, y, rgb, s] of info.texts) {
 		if (y < y0 || y >= y0 + h || x < x0 || x >= x0 + w) continue;
 		g.fillStyle = hex(rgb); g.fillText(s, (x - x0) * cell, (y - y0) * cell - cell / SPR);
@@ -385,11 +387,11 @@ function menu(m) {
 		settings.textContent = 'Settings';
 		settings.onclick = () => {
 			sendKey('Escape', 'Escape', '');
-			$('touch-sound').checked = L.sound;
-			$('touch-settings').showModal();
+			openSettings();
 		};
 		box.append(settings);
 	}
+	addAsciiFrame(box);
 	box.hidden = false;
 	RvipWM.popup(box, { center: true });
 }
@@ -400,7 +402,25 @@ function updateReadLog(lines) {
 		return;
 	}
 	if (dialog.open) return;
-	$('read-log-lines').textContent = lines.join('\n') || 'No logs collected yet.';
+	const body = $('read-log-lines');
+	body.replaceChildren();
+	if (!lines.length) body.textContent = 'No logs collected yet.';
+	lines.forEach((value, i) => {
+		const line = document.createElement('span');
+		if (/^-{2,}/.test(value.trim())) line.className = 'log-heading';
+		const runs = value.split(/£(.)/);
+		runs.forEach((text, n) => {
+			if (n % 2 === 0) line.append(text);
+			else {
+				const emphasis = document.createElement('span');
+				emphasis.className = 'log-emphasis';
+				emphasis.textContent = text;
+				line.append(emphasis);
+			}
+		});
+		if (i) body.append('\n');
+		body.append(line);
+	});
 	dialog.showModal();
 }
 function update(i) {
@@ -412,6 +432,40 @@ function update(i) {
 	if (i.inv) inventory(i.inv);
 	menu(i.menu);
 	updateTouch(i);
+}
+
+/* ---------- appearance ---------- */
+function addAsciiFrame(surface) {
+	if (surface.querySelector(':scope > .ascii-frame')) return;
+	surface.classList.add('ascii-surface');
+	const frame = document.createElement('span');
+	frame.className = 'ascii-frame';
+	frame.setAttribute('aria-hidden', 'true');
+	for (const position of ['top', 'bottom', 'left', 'right']) {
+		const edge = document.createElement('span');
+		edge.className = 'ascii-' + position;
+		if (position === 'top' || position === 'bottom') {
+			const run = document.createElement('span');
+			run.className = 'ascii-run';
+			run.textContent = '-'.repeat(480);
+			edge.append('+', run, '+');
+		} else {
+			edge.textContent = '|\n'.repeat(240);
+		}
+		frame.append(edge);
+	}
+	surface.append(frame);
+}
+function applyAppearance() {
+	document.body.classList.toggle('ascii-borders', L.uiBorders === 'ascii');
+	document.body.classList.toggle('classic-font', L.uiFont === 'classic');
+	redraw();
+}
+function openSettings() {
+	$('touch-sound').checked = L.sound;
+	$('appearance-borders').value = L.uiBorders || 'native';
+	$('appearance-font').value = L.uiFont || 'native';
+	$('touch-settings').showModal();
 }
 
 /* ---------- windows ---------- */
@@ -427,8 +481,10 @@ function loadFace(n) {
 async function makeWM() {
 	try {
 		const d = await getFile('web-layout.json');
-		if (d) { const s = JSON.parse(new TextDecoder().decode(d)); L = { wm: s.wm || null, face: s.face || '', sound: !!s.sound, name: s.name }; }
+		if (d) { const s = JSON.parse(new TextDecoder().decode(d)); L = { wm: s.wm || null, face: s.face || '', sound: !!s.sound, name: s.name,
+			uiBorders: s.uiBorders, uiFont: s.uiFont }; }
 	} catch (_) { }
+	applyAppearance();
 	if (upstreamSite) loadFace(L.face);
 	$('chk-sound').checked = L.sound; /* off by default */
 	wm = RvipWM({
@@ -448,8 +504,19 @@ async function makeWM() {
 }
 function bar() {
 	const closeLog = () => sendKey('Enter', 'Enter', '');
-	$('read-log-close').onclick = closeLog;
-	$('read-log').onclick = e => { if (e.target === e.currentTarget) closeLog(); };
+	const log = $('read-log');
+	let logTap = null;
+	log.addEventListener('pointerdown', e => { logTap = [e.clientX, e.clientY]; });
+	log.addEventListener('pointercancel', () => { logTap = null; });
+	log.onclick = e => {
+		const start = logTap;
+		logTap = null;
+		if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) <= 8 && getSelection().isCollapsed) closeLog();
+	};
+	document.querySelectorAll('.win, #read-log, #touch-settings, #help .panel, #overlay .card').forEach(addAsciiFrame);
+	$('btn-settings').onclick = openSettings;
+	$('appearance-borders').onchange = e => { L.uiBorders = e.currentTarget.value; applyAppearance(); saveLayout(true); };
+	$('appearance-font').onchange = e => { L.uiFont = e.currentTarget.value; applyAppearance(); saveLayout(true); };
 	$('touch-scene').onclick = () => sendKey('Enter', 'Enter', '');
 	$('touch-sound').onchange = e => {
 		$('chk-sound').checked = e.currentTarget.checked;

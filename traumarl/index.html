@@ -139,7 +139,34 @@
 	#read-log::backdrop { background: #000a; }
 	#read-log header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 	#read-log h2 { margin: 0; font-size: 16px; }
-	#read-log button { min-height: 44px; }
+	#read-log h2 { color: khaki; }
+	#read-log-hint { color: var(--dim); font-size: 12px; }
+	#read-log-lines { color: mediumseagreen; }
+	#read-log-lines .log-heading { color: khaki; }
+	#read-log-lines .log-emphasis { color: #ff6262; }
+	#read-log-lines:focus:not(:focus-visible) { outline: none; }
+	#touch-settings select { min-height: 32px; background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+	#touch-settings .appearance-option { justify-content: space-between; }
+	.classic-font #statb, .classic-font #msgb, .classic-font #inv, .classic-font #menu,
+	.classic-font #read-log-lines, .classic-font #read-log-title { font-family: alexis, ui-monospace, monospace !important; }
+	.classic-font #read-log-lines { font-size: 17px; line-height: 1.45; }
+	#help .panel, #overlay .card { position: relative; }
+	.ascii-frame { display: none; }
+	.ascii-borders .ascii-surface { border-color: transparent !important; }
+	.ascii-borders dialog.ascii-surface { border-radius: 0 !important; }
+	.ascii-borders .ascii-frame {
+		display: block; position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden;
+		color: khaki; font: 10px/10px ui-monospace, monospace; white-space: pre; user-select: none;
+	}
+	.ascii-frame .ascii-top, .ascii-frame .ascii-bottom { position: absolute; left: 0; right: 0; display: flex; }
+	.ascii-frame .ascii-top { top: 0; }
+	.ascii-frame .ascii-bottom { bottom: 0; }
+	.ascii-frame .ascii-run { min-width: 0; flex: 1; overflow: hidden; }
+	.ascii-frame .ascii-left, .ascii-frame .ascii-right { position: absolute; top: 10px; bottom: 10px; overflow: hidden; }
+	.ascii-frame .ascii-left { left: 0; }
+	.ascii-frame .ascii-right { right: 0; }
+	.touch-layout.ascii-borders #statb, .touch-layout.ascii-borders #msgb { margin-inline: 5px; }
+	.ascii-borders #menu, .ascii-borders #read-log, .ascii-borders #touch-settings { padding-inline: 14px; }
 	#read-log-lines { max-height: 63dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, monospace; }
 </style>
 </head>
@@ -147,6 +174,7 @@
 <div id="bar">
 	<h1><a href="../" title="Project home">&lt;</a> <a href="https://github.com/Bencepapa/traumaRL" title="Source code">TraumaRL</a></h1>
 	<button id="btn-help" title="Game guide and controls">Help</button>
+	<button id="btn-settings">Settings</button>
 	<button id="btn-file" title="New game">File ▾</button>
 	<span class="sep"></span>
 	<button id="btn-audio" title="Sound effects">Audio ▾</button>
@@ -189,6 +217,8 @@
 <dialog id="touch-settings" aria-labelledby="touch-settings-title">
 	<form method="dialog">
 		<h2 id="touch-settings-title">Settings</h2>
+		<label class="appearance-option">Borders <select id="appearance-borders"><option value="native">Thin gray</option><option value="ascii">Classic ASCII</option></select></label>
+		<label class="appearance-option">Font <select id="appearance-font"><option value="native">Readable</option><option value="classic">Original Alexis</option></select></label>
 		<label><input type="checkbox" id="touch-sound"> Sound effects</label>
 		<button type="button" data-action="btn-help">Help</button>
 		<button type="button" data-action="btn-export">Export save</button>
@@ -198,8 +228,8 @@
 	</form>
 </dialog>
 
-<dialog id="read-log" aria-labelledby="read-log-title">
-	<header><h2 id="read-log-title">Logs</h2><button id="read-log-close">Close</button></header>
+<dialog id="read-log" aria-labelledby="read-log-title" aria-describedby="read-log-hint">
+	<header><h2 id="read-log-title">Logs</h2><span id="read-log-hint">Tap or press Enter to close</span></header>
 	<pre id="read-log-lines" tabindex="0" autofocus></pre>
 </dialog>
 
@@ -221,7 +251,7 @@
 <script src="../rvip-wm.js"></script>
 <script src="../rvip-app.js"></script>
 <script src="../rvip-sound.js"></script>
-<script src="trauma.js"></script>
+<script src="trauma.js?v=c412a7b"></script>
 </body>
 </html>
 
