@@ -307,34 +307,78 @@ function updateTouch(i) {
 	$('touch-confirm').textContent = i.full ? 'Continue' : 'Fire';
 	$('touch-back').hidden = atMap && !i.menu;
 
-	const weapons = $('touch-weapons');
-	const signature = JSON.stringify([atMap, i.inv]);
-	if (weapons.dataset.rows === signature) return;
-	weapons.dataset.rows = signature;
-	weapons.replaceChildren();
-	for (const [label, key, , header] of i.inv || []) {
-		if (header || !/^[1-9]$/.test(key)) continue;
-		const equipped = label.endsWith(' (in hand)');
-		const button = document.createElement('button');
-		button.type = 'button';
-		button.textContent = equipped ? label.slice(0, -10) : label;
-		button.setAttribute('aria-pressed', equipped);
-		button.disabled = !atMap;
-		button.onclick = () => {
-			if (!info.atCmd || info.menu || info.full) return;
-			if (equipped) sendKey('RvipAim', '', '');
-			else sendKey('Digit' + key, key, '');
-		};
-		weapons.append(button);
-	}
 }
 
+/* The numbered and lettered tiles in Screen precede their equipment sprites. */
+const wetwareKeys = { 621: 'a', 622: 's', 623: 'd', 631: 'c', 634: 'z' };
+function equipmentRow(segs) {
+	return segs.flatMap(([value], index) => {
+		const item = segs[index + 1];
+		if (typeof value !== 'number' || typeof item?.[0] !== 'number') return [];
+		const key = value >= 608 && value <= 616 ? String(value - 607) : wetwareKeys[value];
+		return key ? [[key, ...item]] : [];
+	});
+}
+function updateEquipmentSlots(i) {
+	const canUse = !!i.atCmd && !i.full && !i.menu;
+	const items = new Map((i.inv || []).filter(([, key]) => key).map(([label, key]) => [key, label]));
+	for (const button of $('stat').querySelectorAll('[data-equipment-key]')) {
+		const key = button.dataset.equipmentKey, label = items.get(key);
+		const active = / \((?:in hand|on)\)$/.test(label || '');
+		const unavailable = !label || label.endsWith(' (disabled)');
+		const name = label?.replace(/ \((?:in hand|on|disabled)\)$/, '');
+		button.disabled = !canUse || unavailable;
+		button.title = name ? name + ' (' + key + ')' + (unavailable ? ' — unavailable' : '') : 'Weapon slot ' + key + ' (unavailable)';
+		button.setAttribute('aria-label', name || 'Unavailable weapon slot ' + key);
+		button.setAttribute('aria-pressed', active);
+	}
+}
+function makeEquipmentGroup(slots, weapon) {
+	const group = document.createElement('div');
+	group.className = 'equipment-group';
+	for (const [key, spriteId, color] of slots) {
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'equipment-slot ' + (weapon ? 'weapon-slot' : 'wetware-slot');
+		button.dataset.equipmentKey = key;
+		button.append(icon(spriteId, color));
+		button.onclick = () => {
+			if (!info.atCmd || info.full || info.menu) return;
+			if (!weapon) sendKey('Key' + key.toUpperCase(), key, '');
+			else if (button.getAttribute('aria-pressed') === 'true') sendKey('RvipAim', '', '');
+			else sendKey('Digit' + key, key, '');
+		};
+		group.append(button);
+	}
+	return group;
+}
 /* ---------- text windows: lines and colours from the game ---------- */
 function status(rows) {
 	const k = JSON.stringify(rows), pre = $('stat');
 	if (pre._k === k) return;
 	pre._k = k; pre.replaceChildren();
+	let weaponGrid;
 	rows.forEach((segs, i) => {
+		const slots = equipmentRow(segs);
+		if (slots.length) {
+			const weapon = /^[1-9]$/.test(slots[0][0]);
+			if (!weapon) {
+				const heading = document.createElement('div');
+				heading.className = 'equipment-label';
+				heading.textContent = 'Wetware';
+				pre.append(heading, makeEquipmentGroup(slots, false));
+				return;
+			}
+			if (!weaponGrid) {
+				weaponGrid = document.createElement('div');
+				weaponGrid.className = 'weapon-slots';
+				weaponGrid.setAttribute('role', 'group');
+				weaponGrid.setAttribute('aria-label', 'Weapons');
+				pre.append(weaponGrid);
+			}
+			weaponGrid.append(makeEquipmentGroup(slots, true));
+			return;
+		}
 		const row = touchLayout ? document.createElement('div') : pre;
 		if (touchLayout) row.className = 'touch-status-row';
 		else if (i) pre.append('\n');
@@ -429,6 +473,7 @@ function update(i) {
 	RvipWM.prompt.wait(i.atCmd);
 	if (i.log) i.log.forEach(l => RvipWM.log($('log'), l));
 	if (i.status) status(i.status);
+	updateEquipmentSlots(i);
 	if (i.inv) inventory(i.inv);
 	menu(i.menu);
 	updateTouch(i);
