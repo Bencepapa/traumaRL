@@ -94,8 +94,7 @@
 	.touch-layout { --touch-rail: clamp(162px, 34vw, 230px); --touch-log: 68px; --touch-actions: 48px; }
 	.touch-layout #bar, .touch-layout .wm-bar { display: none !important; }
 	.touch-layout #game { top: 0; }
-	.touch-layout .win > .t { height: 18px; pointer-events: none; }
-	.touch-layout .win > .t > :not(.name) { display: none; }
+	.touch-layout .win > .t { display: none; }
 	.touch-layout #status { top: 8px; }
 	.touch-layout #t-map, .touch-layout #t-status, .touch-layout #t-msg {
 		display: flex !important; height: auto !important; width: auto !important;
@@ -103,6 +102,13 @@
 	.touch-layout #t-map { inset: 0 var(--touch-rail) calc(var(--touch-log) + var(--touch-actions)) 0 !important; }
 	.touch-layout #t-status { inset: 0 0 calc(var(--touch-log) + var(--touch-actions)) auto !important; width: var(--touch-rail) !important; }
 	.touch-layout #t-msg { inset: auto 0 var(--touch-actions) 0 !important; height: var(--touch-log) !important; }
+	.touch-layout #t-msg.messages-expanded { inset: 0 !important; height: auto !important; z-index: 9; }
+	.touch-layout #msgb { cursor: pointer; }
+	#touch-tip { display: none; }
+	.touch-layout #touch-tip:not([hidden]) {
+		display: block; position: absolute; z-index: 3; inset: auto 5px 5px; pointer-events: none;
+		padding: 4px 6px; background: #10141ce8; color: #a7ceff; font: 12px/1.35 system-ui, sans-serif;
+	}
 	.touch-layout #t-inv { display: none !important; }
 	.touch-layout #statb { overflow-x: hidden; overflow-y: auto; font-size: 12px !important; }
 	.touch-layout #stat { white-space: normal; }
@@ -206,7 +212,7 @@
 <div id="status">Loading TraumaRL…</div>
 
 <div id="game" hidden>
-	<div class="win" id="t-map"><div class="t"><span class="name">Map</span></div><div class="body" id="map"><canvas></canvas></div></div>
+	<div class="win" id="t-map"><div class="t"><span class="name">Map</span></div><div class="body" id="map"><canvas></canvas><div id="touch-tip" role="status" hidden></div></div></div>
 	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-target" hidden aria-live="polite"></div><div id="stat"></div></div></div>
 	<div class="win" id="t-msg"><div class="t"><span class="name">Messages</span></div><div class="body" id="msgb"><div id="log" aria-label="Messages"></div></div></div>
 	<div class="win" id="t-inv"><div class="t"><span class="name">Inventory</span></div><div class="body wm-list" id="inv"></div></div>

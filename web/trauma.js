@@ -110,6 +110,18 @@ function onKey(e) {
 		}
 		return;
 	}
+	if (touchLayout && $('t-msg').classList.contains('messages-expanded')) {
+		if (e.key === 'Enter' || e.key === 'Escape') {
+			e.preventDefault();
+			setMessagesExpanded(false);
+		}
+		return;
+	}
+	if (touchLayout && e.target === $('msgb') && (e.key === 'Enter' || e.key === ' ')) {
+		e.preventDefault();
+		setMessagesExpanded(true);
+		return;
+	}
 	if (!ring || !app.running || e.metaKey) return;
 	if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
 	if (/^(Shift|Control|Alt|Meta)/.test(e.code) || e.key === 'Dead' || /^F(5|11|12)$/.test(e.key)) return;
@@ -199,8 +211,35 @@ function redraw() { if (!dirty) { dirty = true; requestAnimationFrame(draw); } }
 
 
 /* ---------- touch input ---------- */
+function setMessagesExpanded(expanded, focus = true) {
+	const panel = $('t-msg'), toggle = $('msgb'), log = $('log');
+	panel.classList.toggle('messages-expanded', expanded);
+	toggle.setAttribute('aria-expanded', expanded);
+	toggle.setAttribute('aria-label', expanded ? 'Collapse messages' : 'Expand messages');
+	if (expanded) log.tabIndex = 0;
+	else log.removeAttribute('tabindex');
+	log.scrollTop = log.scrollHeight;
+	if (focus) (expanded ? log : toggle).focus({ preventScroll: true });
+}
+
+function setupMessages() {
+	const toggle = $('msgb');
+	let start;
+	toggle.setAttribute('role', 'button');
+	toggle.tabIndex = 0;
+	setMessagesExpanded(false, false);
+	toggle.addEventListener('pointerdown', e => { start = [e.clientX, e.clientY]; });
+	toggle.addEventListener('pointercancel', () => { start = null; });
+	toggle.addEventListener('click', e => {
+		if (!start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 8 || !getSelection().isCollapsed) return;
+		start = null;
+		setMessagesExpanded(!$('t-msg').classList.contains('messages-expanded'));
+	});
+}
+
 function setupTouch() {
 	if (!touchLayout) return;
+	setupMessages();
 	const canvas = $('map').querySelector('canvas');
 	const pointers = new Map();
 	const tapSlop = 8, zoomThreshold = 1.24;
@@ -299,6 +338,11 @@ function updateTouch(i) {
 	if (!touchLayout) return;
 	const atMap = !!i.atCmd && !i.full && !i.menu;
 	const inspecting = i.aimMode === 'inspect', aiming = i.aimMode === 'aim';
+	const tip = $('touch-tip');
+	const help = aiming ? 'Tap a target to select it. Tap it again or press Fire to shoot.'
+		: inspecting ? 'Tap a tile to examine it.' : '';
+	if (tip.textContent !== help) tip.textContent = help;
+	tip.hidden = !help || !!i.full;
 	if (!i.readLog) {
 		const target = $('touch-target');
 		target.hidden = !i.targetName;
@@ -506,11 +550,18 @@ function updateReadLog(lines) {
 	flush();
 	dialog.showModal();
 }
+function stripKeyboardAimHint(text) {
+	return text.replace(/Find a target\.\s+[fx]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
+}
 function update(i) {
 	updateReadLog(i.readLog);
-	RvipWM.prompt.text(i.full ? '' : i.prompt || '');
+	const prompt = i.full ? '' : i.prompt || '';
+	RvipWM.prompt.text(touchLayout ? stripKeyboardAimHint(prompt) : prompt);
 	RvipWM.prompt.wait(i.atCmd);
-	if (i.log) i.log.forEach(l => RvipWM.log($('log'), l));
+	for (const message of i.log || []) {
+		const text = touchLayout ? stripKeyboardAimHint(message) : message;
+		if (text) RvipWM.log($('log'), text);
+	}
 	if (i.status) status(i.status);
 	updateEquipmentSlots(i);
 	if (i.inv) inventory(i.inv);
