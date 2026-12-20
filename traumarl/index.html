@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraumaRL</title>
+<!--og-->
+<meta name="description" content="Play TraumaRL in your browser. Flend&#x27;s 7DRL: a drone pilot wakes in a blood-soaked trauma centre with military wetware in his head and fights through a hostile space station, reading logs for the story and key cards for locked doors. Shields, implants and guns, in ShroomArts tiles.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="--More--">
+<meta property="og:title" content="TraumaRL · --More--">
+<meta property="og:description" content="Play TraumaRL in your browser. Flend&#x27;s 7DRL: a drone pilot wakes in a blood-soaked trauma centre with military wetware in his head and fights through a hostile space station, reading logs for the story and key cards for locked doors. Shields, implants and guns, in ShroomArts tiles.">
+<meta property="og:url" content="https://bencepapa.github.io/traumaRL/traumarl/">
+<meta property="og:image" content="https://ruzzoli.de/roguelikes/img/traumarl.png">
+<meta name="twitter:card" content="summary_large_image">
+<!--/og-->
+<link rel="icon" href="data:,">
+<meta name="description" content="Play TraumaRL in your browser: flatline's sci-fi roguelike aboard a stricken space station.">
+<style>
+	:root { --bg: #0b0b0d; --panel: #16161a; --line: #2b2b33; --text: #d8d8de; --dim: #8a8a96; --accent: #d9b24c;
+		--gut: #1d1d23; --gut-hover: #d9b24c; }
+	* { box-sizing: border-box; }
+	html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+		font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+	#bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--panel);
+		border-bottom: 1px solid var(--line); height: 32px; white-space: nowrap; overflow: hidden; }
+	#bar h1 { font-size: 14px; margin: 0 8px 0 0; color: var(--accent); letter-spacing: .04em; }
+	#bar h1 a { color: inherit; text-decoration: none; }
+	#bar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; flex: none; }
+	#bar .sp { flex: 1; }
+	#bar .hint { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	#bar .hint kbd { font-size: 11px; line-height: 1.3; min-width: 0; }
+	button, #bar select { background: #22222a; color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+		padding: 2px 10px; font: inherit; cursor: pointer; }
+	button:hover { border-color: var(--accent); }
+	#status { position: fixed; left: 50%; top: 40px; transform: translateX(-50%); z-index: 5;
+		background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; max-width: 90vw; }
+	#status.error { border-color: #b44; color: #f99; }
+
+	#game { position: absolute; left: 0; right: 0; top: 32px; bottom: 0; overflow: hidden; background: var(--gut, #1d1d23); }
+	.win { position: absolute; background: #000; border: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+	.win > .t { flex: none; display: flex; align-items: center; font-size: 11px; height: 20px; padding: 0 2px 0 6px;
+		background: var(--panel); color: var(--dim); border-bottom: 1px solid var(--line); }
+	.win > .t .name { flex: 1; }
+	.win > .body { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+	.win > .body canvas { display: block; position: absolute; image-rendering: pixelated; }
+	/* text windows: A−/A+ sets the body's font-size (RvipWM keeps it) */
+	#statb, #msgb, #inv { font: 14px/1.25 ui-monospace, Menlo, Consolas, monospace; }
+	#statb pre { margin: 0; padding: 4px 6px; font: inherit; }
+	#statb img, #inv img { width: 1em; height: 1em; vertical-align: -0.15em; image-rendering: pixelated; }
+	#msgb { display: flex; flex-direction: column; }
+	#log { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px; white-space: pre-wrap; }
+	#inv { padding: 4px 8px; white-space: pre; }
+	.wm-vh { color: #ffd060; }
+	#menu { position: absolute; z-index: 6; overflow: auto; background: #101018; border: 1px solid #889;
+		font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre; padding: 0 1ch; color: #ccc; }
+	#menu .title { color: #fff; text-align: center; }
+	#menu .row { cursor: pointer; display: flex; }
+	#menu .row .key { margin-left: auto; padding-left: 2ch; color: #889; }
+	#menu .cur { background: #334; }
+	#menu[hidden], #overlay[hidden], #help[hidden], #status[hidden], #game[hidden] { display: none; }
+	#overlay, #help { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex;
+		align-items: center; justify-content: center; z-index: 10; }
+	.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; max-width: 560px; }
+	.card h2 { margin: 0 0 10px; font-size: 16px; color: var(--accent); }
+	kbd { display: inline-block; min-width: 1.7em; padding: 0 6px; text-align: center; font: 600 12px/1.6 ui-monospace, Menlo, monospace;
+		background: #22222a; border: 1px solid #3a3a46; border-bottom-width: 2px; border-radius: 4px; color: var(--text); }
+	#help .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+		width: min(980px, calc(100vw - 32px)); height: calc(100vh - 64px); display: flex; flex-direction: column; }
+	#help .head { display: flex; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+	#help .head h2 { margin: 0; font-size: 16px; color: var(--accent); flex: 1; }
+	#help-body { overflow: auto; padding: 4px 24px 32px; outline: none; font-size: 14px; line-height: 1.6; }
+	#help-body h2 { font-size: 19px; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--text); }
+	#help-body h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin: 18px 0 8px; }
+	#help-body p, #help-body ul, #help-body ol { max-width: 76ch; margin: 0 0 12px; }
+	#help-body li { margin: 3px 0; }
+	#help-body .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+	#help-body .toc a { display: block; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); text-decoration: none; }
+	#help-body .toc a:hover { border-color: var(--accent); }
+	#help-body .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	#help-body .box { background: #1c1c22; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+	#help-body .key { background: #221d10; border-color: #4a3d18; }
+	#help-body dl { margin: 0; display: grid; grid-template-columns: minmax(5.5em, max-content) 1fr; gap: 6px 12px; align-items: baseline; }
+	#help-body dd { margin: 0; }
+	#help-body .all { columns: 3 240px; column-gap: 24px; }
+	#help-body .all div { break-inside: avoid; display: flex; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+	#help-body .all kbd { flex: none; }
+	#help-body details summary { cursor: pointer; color: var(--accent); margin: 8px 0; }
+	#help-body code { font: 12px ui-monospace, Menlo, monospace; background: #22222a; padding: 0 4px; border-radius: 3px; }
+	#help-body .or { color: var(--dim); font-size: 12px; margin: 0 3px; }
+	#help-body .plus { color: var(--dim); margin: 0 2px; }
+
+	#touch-bar, #touch-weapons { display: none; }
+	.touch-layout { --touch-rail: clamp(124px, 30vw, 230px); --touch-log: 68px; --touch-actions: 48px; }
+	.touch-layout #bar .hint, .touch-layout #bar .sep, .touch-layout #btn-audio,
+	.touch-layout #btn-layout, .touch-layout #sel-font { display: none; }
+	.touch-layout #t-map, .touch-layout #t-status, .touch-layout #t-msg {
+		display: flex !important; height: auto !important; width: auto !important;
+	}
+	.touch-layout #t-map { inset: 0 var(--touch-rail) calc(var(--touch-log) + var(--touch-actions)) 0 !important; }
+	.touch-layout #t-status { inset: 0 0 calc(var(--touch-log) + var(--touch-actions)) auto !important; width: var(--touch-rail) !important; }
+	.touch-layout #t-msg { inset: auto 0 var(--touch-actions) 0 !important; height: var(--touch-log) !important; }
+	.touch-layout #t-inv { display: none !important; }
+	.touch-layout #statb { overflow: auto; font-size: 12px !important; }
+	.touch-layout #msgb { font-size: 12px !important; }
+	.touch-layout #map canvas { touch-action: none; }
+	.touch-layout #touch-weapons { display: grid; gap: 4px; padding: 5px; }
+	.touch-layout #touch-weapons:empty { display: none; }
+	.touch-layout #touch-bar {
+		display: flex; position: absolute; inset: auto 0 0; height: var(--touch-actions);
+		align-items: stretch; gap: 4px; padding: 2px 4px; background: var(--panel);
+	}
+	#touch-bar button { flex: 1; padding-inline: 5px; }
+	#touch-bar [aria-pressed="true"], #touch-weapons [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+	#touch-weapons button { min-height: 44px; text-align: left; }
+	#touch-weapons button:disabled, #touch-bar button:disabled { opacity: .55; cursor: default; }
+	#touch-look svg { display: block; margin: auto; }
+	.touch-layout #menu .row { min-height: 40px; align-items: center; }
+	.touch-layout #menu { max-width: calc(100vw - 12px); }
+</style>
+</head>
+<body>
+<div id="bar">
+	<h1><a href="../" title="Project home">&lt;</a> <a href="https://github.com/Bencepapa/traumaRL" title="Source code">TraumaRL</a></h1>
+	<button id="btn-help" title="Game guide and controls">Help</button>
+	<button id="btn-file" title="New game">File ▾</button>
+	<span class="sep"></span>
+	<button id="btn-audio" title="Sound effects">Audio ▾</button>
+	<div id="menu-audio">
+		<label title="Sound effects on or off (off by default)"><input type="checkbox" id="chk-sound"> Sound effects</label>
+	</div>
+	<button id="btn-layout" title="Windows: layout, show and hide">Windows ▾</button>
+	<select id="sel-font" title="Font for the text windows"><option value="">Font: default</option></select>
+	<div id="menu-file">
+		<button id="btn-export" title="Download the saved run">Export save</button>
+		<button id="btn-import" title="Load a saved run from a file">Import save</button>
+		<hr>
+		<button id="btn-new" title="Delete the saved run and start a new station">New game</button>
+	</div>
+	<input type="file" id="import-file" hidden>
+	<span class="sp"></span>
+	<span class="hint"><kbd>e</kbd> explore · <kbd>i</kbd> inventory · <kbd>Enter</kbd> command menu · <kbd>?</kbd> help</span>
+</div>
+
+<div id="status">Loading TraumaRL…</div>
+
+<div id="game" hidden>
+	<div class="win" id="t-map"><div class="t"><span class="name">Map</span></div><div class="body" id="map"><canvas></canvas></div></div>
+	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-weapons" aria-label="Weapons"></div><pre id="stat"></pre></div></div>
+	<div class="win" id="t-msg"><div class="t"><span class="name">Messages</span></div><div class="body" id="msgb"><div id="log" aria-label="Messages"></div></div></div>
+	<div class="win" id="t-inv"><div class="t"><span class="name">Inventory</span></div><div class="body wm-list" id="inv"></div></div>
+	<div id="menu" hidden></div>
+	<div id="touch-bar" aria-label="Touch controls">
+		<button id="touch-look" aria-label="Examine" aria-pressed="false" title="Examine">
+			<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+		</button>
+		<button id="touch-menu">Menu</button>
+		<button id="touch-inventory">Inventory</button>
+		<button id="touch-confirm" hidden>Fire</button>
+		<button id="touch-back" hidden>Back</button>
+	</div>
+</div>
+
+<div id="help" hidden>
+	<div class="panel" role="dialog" aria-label="TraumaRL guide">
+		<div class="head"><h2>TraumaRL</h2><button id="help-close">Close</button></div>
+		<div id="help-body" tabindex="-1">Loading…</div>
+	</div>
+</div>
+
+<div id="overlay" hidden>
+	<div class="card">
+		<h2>TraumaRL has ended</h2>
+		<p id="overlay-msg">The run is over.</p>
+		<button id="btn-restart">Play again</button>
+	</div>
+</div>
+
+<script src="../rvip-wm.js"></script>
+<script src="../rvip-app.js"></script>
+<script src="../rvip-sound.js"></script>
+<script src="trauma.js"></script>
+</body>
+</html>
+

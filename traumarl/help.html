@@ -1,0 +1,29 @@
+<p>A sci-fi roguelike: wake up in a blood-soaked trauma centre with military wetware in your head, and fight your way through the station.</p><ul class="toc"><li><a href="#h-about">About the game</a></li><li><a href="#h-keys">Keyboard controls</a></li><li><a href="#h-saving">Saving your game</a></li><li><a href="#h-tips">Tips</a></li><li><a href="#h-web">Playing in the browser</a></li><li><a href="#h-credits">Credits</a></li><li><a href="#h-version">About this version</a></li></ul>
+<h2 id="h-about">About the game</h2><p>Darkness. Then light. One minute you were piloting a R.E.E.D. - finest goddamn remote-controlled drone in the galaxy and the next you were lying on your back, brain-fried and being rushed into the trauma centre.</p><p>Something about total neural feedback and semi-partial brain-disintegration. All it means to you is sick leave for 6 months, but spending all that unconscious in a healing coma.</p><p>Apparently the docs have installed something in your head (probably where the brain cells used to be). Military grade, so might come in handy.</p>
+<h2 id="h-keys">Keyboard controls</h2><div class="box key"><h3>The keys to remember</h3><dl><dt><kbd>?</kbd></dt><dd>The game&#x27;s own key help (the same list as below)</dd><dt><kbd>e</kbd></dt><dd>Explore automatically until something comes into view</dd><dt><kbd>Enter</kbd></dt><dd>Menu of all commands</dd><dt><kbd>i</kbd></dt><dd>Inventory menu: pick an item for its actions</dd><dt><kbd>&lt; &gt;</kbd></dt><dd>Walk to the nearest known elevator; step on it to change level</dd><dt><kbd>f</kbd></dt><dd>Fire the equipped weapon (or use the equipped item) at a target</dd></dl></div><h3>All keys (from the in-game help, <kbd>?</kbd>)</h3><div class="all"><div><kbd>Arrow Keys / vi Keys</kbd><span>Move</span></div><div><kbd>. / 5</kbd><span>Do nothing</span></div><div><kbd>1-9</kbd><span>Equip items</span></div><div><kbd>f</kbd><span>Fire / Use item</span></div><div><kbd>asdzc</kbd><span>Equip wetware</span></div><div><kbd>x</kbd><span>Examine / target</span></div><div><kbd>e</kbd><span>Auto-explore</span></div><div><kbd>Enter</kbd><span>Command menu</span></div><div><kbd>i</kbd><span>Inventory menu</span></div><div><kbd>&lt; &gt;</kbd><span>Walk to elevator</span></div><div><kbd>Shift+L</kbd><span>Read logs</span></div><div><kbd>Shift+C</kbd><span>Key cards</span></div><div><kbd>Shift+M</kbd><span>Message history</span></div><div><kbd>Shift+F</kbd><span>Full screen mode (no effect in the browser)</span></div><div><kbd>Shift+Q</kbd><span>Quit the game</span></div><div><kbd>?</kbd><span>This help</span></div></div>
+<h2 id="h-saving">Saving your game</h2><ul>
+<li><strong>Saving is automatic.</strong> The run is stored in this browser (IndexedDB) when you switch tabs or leave the page, if a turn has passed since the last save. Reloading the page continues from there.</li>
+<li>A save takes a few seconds in the browser: the game pauses briefly while it writes.</li>
+<li>When you die, win or quit (<kbd>Shift+Q</kbd>), the save is deleted: one life.</li>
+<li><em>File ▾ → Export save</em> downloads <code>traumarl.sav</code>; <em>Import save</em> loads one; <em>New game</em> deletes the save in this browser.</li>
+<li>Private/incognito windows and "clear site data" delete the stored run. Export first if it matters.</li>
+</ul>
+<h2 id="h-tips">Tips</h2><ul>
+<li>Damage hits your shield first; only when it is down do you lose hit points.</li>
+<li>Keys <kbd>1</kbd>–<kbd>9</kbd> equip the items you carry; <kbd>a s d z c</kbd> switch your wetware (the implants in your head).</li>
+<li>Read the logs you find (<kbd>Shift+L</kbd>): they tell the story and where things are. <kbd>Shift+C</kbd> lists the key cards you hold for locked doors.</li>
+<li><kbd>x</kbd> examines what you can see and picks a target before you fire.</li>
+<li><kbd>e</kbd> stops when something comes into view: that is your cue to fight or back off.</li>
+</ul>
+<h2 id="h-web">Playing in the browser</h2><ul>
+<li><strong>Windows:</strong> Map, Status, Messages and Inventory are separate windows. Drag title bars to rearrange, drag the gaps to resize, hover a title for text size (A−/A+ on the map changes the tile size). <em>One window</em> shows the original screen.</li>
+<li>The command menu (<kbd>Enter</kbd>) and the inventory menu (<kbd>i</kbd>) are additions of this web version; click an entry or press its key.</li>
+<li>Story screens and the key help wait for a key; the message history is also in the Messages window.</li>
+<li>Sound effects are off by default; switch them on in <em>Audio ▾</em>. The sounds are made for this version (the game has none of its own).</li>
+<li>Browsers keep some shortcuts (<kbd>Ctrl+W</kbd>, <kbd>F5</kbd>…) for themselves.</li>
+<li>The game runs in a Web Worker; the first visit installs a small service worker so it can (it reloads once).</li>
+</ul>
+<h2 id="h-credits">Credits</h2><ul>
+<li><strong>TraumaRL</strong> by flend (Tom Ford), written for the 7DRL Challenge 2014 on his RogueBasin/DDRogue code base; tile art by ShroomArts. Source code under the GNU GPL v3; the graphics are proprietary (see the README).</li>
+</ul>
+<h2 id="h-version">About this version</h2><ul><li>Based on <a href="https://github.com/flend/roguelike/tree/traumarl">flend/roguelike</a>, branch <code>traumarl</code> @ <code>d429380</code>.</li><li>Our changes (web backend replacing SDL/libtcod, command and inventory menus, window layout, save and resume, sound effects): <a href="https://github.com/memmaker/traumaRL">memmaker/traumaRL</a>.</li><li>Built with .NET (browser-wasm).</li></ul>
