@@ -455,6 +455,17 @@ function menu(m) {
 	box.hidden = false;
 	RvipWM.popup(box, { center: true });
 }
+function appendLogText(node, value) {
+	value.split(/£(.)/).forEach((text, index) => {
+		if (index % 2 === 0) node.append(text);
+		else {
+			const emphasis = document.createElement('span');
+			emphasis.className = 'log-emphasis';
+			emphasis.textContent = text;
+			node.append(emphasis);
+		}
+	});
+}
 function updateReadLog(lines) {
 	const dialog = $('read-log');
 	if (!lines) {
@@ -465,22 +476,34 @@ function updateReadLog(lines) {
 	const body = $('read-log-lines');
 	body.replaceChildren();
 	if (!lines.length) body.textContent = 'No logs collected yet.';
-	lines.forEach((value, i) => {
-		const line = document.createElement('span');
-		if (/^-{2,}/.test(value.trim())) line.className = 'log-heading';
-		const runs = value.split(/£(.)/);
-		runs.forEach((text, n) => {
-			if (n % 2 === 0) line.append(text);
+	let paragraph = [];
+	const flush = () => {
+		if (!paragraph.length) return;
+		const block = document.createElement('p');
+		appendLogText(block, paragraph.join(' '));
+		body.append(block);
+		paragraph = [];
+	};
+	for (const source of lines) {
+		const text = source.trim();
+		const heading = /^(?:--\.--|-\+-\+-\+-)/.test(text);
+		if (!text || heading) flush();
+		if (heading) {
+			const title = document.createElement('h3');
+			title.className = 'log-heading';
+			const date = text.lastIndexOf(' DX:');
+			if (date < 0) appendLogText(title, text);
 			else {
-				const emphasis = document.createElement('span');
-				emphasis.className = 'log-emphasis';
-				emphasis.textContent = text;
-				line.append(emphasis);
+				appendLogText(title, text.slice(0, date) + ' ');
+				const stamp = document.createElement('span');
+				stamp.className = 'log-date';
+				stamp.textContent = text.slice(date + 1);
+				title.append(stamp);
 			}
-		});
-		if (i) body.append('\n');
-		body.append(line);
-	});
+			body.append(title);
+		} else if (text) paragraph.push(text);
+	}
+	flush();
 	dialog.showModal();
 }
 function update(i) {
