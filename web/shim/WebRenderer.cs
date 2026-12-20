@@ -77,6 +77,15 @@ namespace RogueBasin{
 				}
 				sb.Append(']');
 			}
+			if(scr.RvipSceneLines != null){
+				sb.Append(",\"sceneTitle\":").Append(Json(scr.RvipSceneTitle));
+				sb.Append(",\"sceneLines\":[");
+				for(int j = 0; j < scr.RvipSceneLines.Count; j++){
+					if(j > 0) sb.Append(',');
+					sb.Append(Json(scr.RvipSceneLines[j]));
+				}
+				sb.Append(']');
+			}
 			Rectangle m = scr.RvipMapRect, st = scr.RvipStatsRect, ms = scr.RvipMsgRect;
 			sb.Append(",\"full\":").Append(full ? 1 : 0);
 			sb.Append(",\"map\":[").Append(m.X).Append(',').Append(m.Y).Append(',').Append(m.Width).Append(',').Append(m.Height).Append(']');

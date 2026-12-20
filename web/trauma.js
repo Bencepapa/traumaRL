@@ -168,8 +168,8 @@ function draw() {
 	dirty = false;
 	if (!scr || !sheetData || !wm) return;
 	const scene = $('touch-scene');
-	scene.hidden = !touchLayout || !info.full || !!info.readLog;
-	if (info.readLog) { drawnMap = null; return; }
+	scene.hidden = !touchLayout || !info.full || !!info.readLog || !!info.sceneLines;
+	if (info.readLog || info.sceneLines) { drawnMap = null; return; }
 	const showScene = !scene.hidden;
 	const cv = (showScene ? scene : $('map')).querySelector('canvas');
 	const C = info.stride || info.cols, S = 1 + info.layers * 3, cell = showScene ? SPR : mapCell();
@@ -619,16 +619,29 @@ function appendLogText(node, value) {
 		}
 	});
 }
-function updateReadLog(lines, keyCards) {
+function updateReadLog(lines, keyCards, sceneLines, sceneTitle) {
 	const dialog = $('read-log');
-	if (!lines) {
+	if (!lines && !sceneLines) {
 		if (dialog.open) dialog.close();
+		dialog._content = null;
 		return;
 	}
-	if (dialog.open) return;
-	const body = $('read-log-lines');
+	const content = JSON.stringify([lines, keyCards, sceneLines, sceneTitle]);
+	if (dialog.open && dialog._content === content) return;
+	dialog._content = content;
+	const body = $('read-log-lines'), heading = $('read-log-title');
 	body.replaceChildren();
-	$('read-log-title').textContent = keyCards ? 'Key cards' : 'Logs';
+	heading.textContent = sceneLines ? sceneTitle || 'Station event' : keyCards ? 'Key cards' : 'Logs';
+	heading.hidden = !!sceneLines && !sceneTitle;
+	if (sceneLines) {
+		const text = sceneLines.map(line => line.trimEnd()).join('\n').trim();
+		const panel = document.createElement('div');
+		panel.className = 'event-lines';
+		appendLogText(panel, text);
+		body.append(panel);
+		if (!dialog.open) dialog.showModal();
+		return;
+	}
 	if (!lines.length) body.textContent = keyCards ? 'No key cards collected yet.' : 'No logs collected yet.';
 	if (keyCards) {
 		for (const text of lines) {
@@ -636,7 +649,7 @@ function updateReadLog(lines, keyCards) {
 			row.textContent = text;
 			body.append(row);
 		}
-		dialog.showModal();
+		if (!dialog.open) dialog.showModal();
 		return;
 	}
 	let paragraph = [];
@@ -667,7 +680,7 @@ function updateReadLog(lines, keyCards) {
 		} else if (text) paragraph.push(text);
 	}
 	flush();
-	dialog.showModal();
+	if (!dialog.open) dialog.showModal();
 }
 function stripKeyboardAimHint(text) {
 	return text.replace(/Move the cursor to examine\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').replace(/Find a target\.\s+[fxt]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
@@ -684,7 +697,7 @@ function openTargetInfo() {
 	if (info.targetDetails) showInfo(info.targetName, info.targetSummary || '', info.targetDetails);
 }
 function updateTarget(i) {
-	if (i.readLog) return;
+	if (i.readLog || i.sceneLines) return;
 	const target = $('touch-target');
 	const parent = !touchLayout && wm.mode() === 'single' ? $('map') : $('statb');
 	if (target.parentElement !== parent) parent.prepend(target);
@@ -696,7 +709,7 @@ function updateTarget(i) {
 }
 function update(i) {
 	updateTarget(i);
-	updateReadLog(i.readLog, i.readingKeyCards);
+	updateReadLog(i.readLog, i.readingKeyCards, i.sceneLines, i.sceneTitle);
 	const prompt = i.full ? '' : i.prompt || '';
 	RvipWM.prompt.text(touchLayout ? stripKeyboardAimHint(prompt) : prompt);
 	RvipWM.prompt.wait(i.atCmd);

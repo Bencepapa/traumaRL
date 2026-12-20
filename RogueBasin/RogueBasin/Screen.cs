@@ -623,6 +623,8 @@ namespace RogueBasin {
 
         public IReadOnlyList<string> RvipLogLines { get; private set; }
         public bool RvipReadingKeyCards { get; private set; }
+        public string RvipSceneTitle { get; private set; }
+        public IReadOnlyList<string> RvipSceneLines { get; private set; }
 
         public void PlayLog(LogEntry logEntry)
         {
@@ -708,6 +710,8 @@ namespace RogueBasin {
                     return;
                 }
 
+                RvipSceneTitle = "";
+                RvipSceneLines = movieFrames.FirstOrDefault()?.scanLines;
                 PlayMovieFrames(false);
             }
             catch (Exception ex)
@@ -1262,6 +1266,8 @@ namespace RogueBasin {
         {
             //Clear screen
             ClearScreen();
+            RvipSceneTitle = "End of game summary";
+            RvipSceneLines = stuffToDisplay;
 
             //Draw frame
             DrawFrame(DeathTL.x, DeathTL.y, DeathWidth, DeathHeight, true, System.Drawing.Color.White);
@@ -1334,6 +1340,8 @@ namespace RogueBasin {
 
         void ClearScreen()
         {
+            RvipSceneTitle = null;
+            RvipSceneLines = null;
             mapRenderer.Clear(); 
         }
 
