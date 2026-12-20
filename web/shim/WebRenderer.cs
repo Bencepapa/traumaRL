@@ -132,6 +132,7 @@ namespace RogueBasin{
 					var origin = scr.RvipMapOrigin;
 					sb.Append(",\"mapOrigin\":[").Append(origin.x).Append(',').Append(origin.y).Append(',').Append(scr.LevelToDisplay).Append(']');
 					sb.Append(",\"aimMode\":").Append(Json(Game.Base.RvipAimMode));
+					sb.Append(",\"targetName\":").Append(Json(Game.Base.RvipTargetName));
 				}
 				sb.Append(",\"unsaved\":").Append(RvipSave.Unsaved ? 1 : 0);
 				string inv = "[]"; try{ inv = Game.Base.RvipInventoryJson(); } catch(Exception){ }

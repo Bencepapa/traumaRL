@@ -102,6 +102,7 @@ function sendKey(code, key, mods) {
 	Atomics.notify(ring, 0);
 }
 function onKey(e) {
+	if ($('touch-settings').open) return;
 	if ($('read-log').open) {
 		if (!e.repeat && (e.key === 'Enter' || e.key === 'Escape' || e.key === 'x')) {
 			e.preventDefault();
@@ -149,12 +150,17 @@ function icon(id, fg) {
 function draw() {
 	dirty = false;
 	if (!scr || !sheetData || !wm) return;
-	const cv = $('map').querySelector('canvas'), C = info.stride || info.cols, S = 1 + info.layers * 3, cell = mapCell();
+	const scene = $('touch-scene');
+	scene.hidden = !touchLayout || !info.full || !!info.readLog;
+	if (touchLayout && info.readLog) { drawnMap = null; return; }
+	const showScene = !scene.hidden;
+	const cv = (showScene ? scene : $('map')).querySelector('canvas');
+	const C = info.stride || info.cols, S = 1 + info.layers * 3, cell = showScene ? SPR : mapCell();
 	/* whole-screen views (movies, history, end screen) and one-window mode: the game's full screen; else its map viewport */
 	const [x0, y0, w, h] = info.full || (!touchLayout && wm.mode() === 'single') ? [0, 0, info.cols, info.rows] : info.map;
 	if (cv.width !== w * cell || cv.height !== h * cell) { cv.width = w * cell; cv.height = h * cell; }
-	const body = $('map');
-	const scale = touchLayout && info.full ? Math.min(1, body.clientWidth / cv.width, body.clientHeight / cv.height) : 1;
+	const body = showScene ? scene : $('map');
+	const scale = showScene ? Math.min(1, body.clientWidth / cv.width, body.clientHeight / cv.height) : 1;
 	cv.style.width = cv.width * scale + 'px'; cv.style.height = cv.height * scale + 'px';
 	drawnMap = !info.full && info.mapOrigin ? { origin: info.mapOrigin, w, h, aim: info.aimMode, move: info.atCmd } : null;
 	const g = cv.getContext('2d');
@@ -172,8 +178,10 @@ function draw() {
 	/* the game centres its own viewport on the hero: the page centres that viewport in the window
 	   (scrolls it when the window is smaller, clamped at the edges) */
 	const width = cv.width * scale, height = cv.height * scale;
-	RvipWM.center(cv, width / 2, height / 2, width, height);
-	view(cell);
+	if (!showScene) {
+		RvipWM.center(cv, width / 2, height / 2, width, height);
+		view(cell);
+	}
 }
 /* the map view follows the Map window: cells that fit (the game's own 37x27 in one-window mode) */
 let lastView = '';
@@ -285,6 +293,11 @@ function updateTouch(i) {
 	if (!touchLayout) return;
 	const atMap = !!i.atCmd && !i.full && !i.menu;
 	const inspecting = i.aimMode === 'inspect';
+	if (!i.readLog) {
+		const target = $('touch-target');
+		target.hidden = !i.targetName;
+		if (target.textContent !== (i.targetName || '')) target.textContent = i.targetName || '';
+	}
 	$('touch-look').disabled = !atMap && !inspecting;
 	$('touch-look').setAttribute('aria-pressed', inspecting);
 	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap;
@@ -320,11 +333,20 @@ function status(rows) {
 	if (pre._k === k) return;
 	pre._k = k; pre.replaceChildren();
 	rows.forEach((segs, i) => {
-		if (i) pre.append('\n');
+		const row = touchLayout ? document.createElement('div') : pre;
+		if (touchLayout) row.className = 'touch-status-row';
+		else if (i) pre.append('\n');
 		for (const [v, rgb] of segs) {
-			if (typeof v === 'number') pre.append(icon(v, rgb));
-			else { const s = document.createElement('span'); s.textContent = v; if (rgb) s.style.color = hex(rgb); pre.append(s); }
+			if (typeof v === 'number') row.append(icon(v, rgb));
+			else {
+				const span = document.createElement('span');
+				span.textContent = touchLayout ? v.trim() : v;
+				if (touchLayout && /^(HP|SD|EN|Am):$/.test(span.textContent)) span.className = 'touch-meter-label';
+				if (rgb) span.style.color = hex(rgb);
+				row.append(span);
+			}
 		}
+		if (touchLayout) pre.append(row);
 	});
 }
 function inventory(rows) {
@@ -357,6 +379,17 @@ function menu(m) {
 		}
 		box.append(d);
 	});
+	if (touchLayout && m.title === 'Commands') {
+		const settings = document.createElement('button');
+		settings.className = 'row';
+		settings.textContent = 'Settings';
+		settings.onclick = () => {
+			sendKey('Escape', 'Escape', '');
+			$('touch-sound').checked = L.sound;
+			$('touch-settings').showModal();
+		};
+		box.append(settings);
+	}
 	box.hidden = false;
 	RvipWM.popup(box, { center: true });
 }
@@ -416,6 +449,18 @@ async function makeWM() {
 function bar() {
 	const closeLog = () => sendKey('Enter', 'Enter', '');
 	$('read-log-close').onclick = closeLog;
+	$('read-log').onclick = e => { if (e.target === e.currentTarget) closeLog(); };
+	$('touch-scene').onclick = () => sendKey('Enter', 'Enter', '');
+	$('touch-sound').onchange = e => {
+		$('chk-sound').checked = e.currentTarget.checked;
+		$('chk-sound').dispatchEvent(new Event('change'));
+	};
+	$('touch-settings').querySelectorAll('[data-action]').forEach(button => {
+		button.onclick = () => {
+			$('touch-settings').close();
+			$(button.dataset.action).click();
+		};
+	});
 	$('read-log').oncancel = event => { event.preventDefault(); closeLog(); };
 	RvipWM.dropdown($('btn-file'), $('menu-file'));
 	RvipWM.dropdown($('btn-audio'), $('menu-audio'));

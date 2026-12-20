@@ -171,6 +171,31 @@ namespace RogueBasin
             }
         }
 
+        public string RvipTargetName
+        {
+            get
+            {
+                if (inputState != InputState.Targetting) return "";
+                var screen = Screen.Instance;
+                if (!screen.SetTargetInRange) return RvipAimMode == "aim" ? "Out of range or sight" : "Out of sight";
+                var player = Game.Dungeon.Player;
+                if (currentTarget == player.LocationMap) return "You";
+                if (screen.CreatureToView != null) return screen.CreatureToView.SingleDescription;
+                if (screen.ItemToView != null) return screen.ItemToView.SingleItemDescription;
+                if (screen.FeatureToView != null) return screen.FeatureToView.Description;
+                var terrain = Game.Dungeon.Levels[player.LocationLevel].mapSquares[currentTarget.x, currentTarget.y].Terrain;
+                switch (terrain)
+                {
+                    case MapTerrain.Empty: return "Floor";
+                    case MapTerrain.ClosedDoor: return "Closed door";
+                    case MapTerrain.OpenDoor: return "Open door";
+                    case MapTerrain.ClosedLock: return "Locked door";
+                    case MapTerrain.OpenLock: return "Unlocked door";
+                    default: return terrain.ToString().Contains("Wall") ? "Wall" : terrain.ToString();
+                }
+            }
+        }
+
         private bool RvipMapTap(ref KeyboardEventArgs args)
         {
             if (args.Key != Key.Unknown || !args.KeyboardCharacter.StartsWith("map:")) return false;
