@@ -423,6 +423,7 @@ function updateEquipmentSlots(i) {
 		button.disabled = /^[1-9]$/.test(key) && (!canUse || unavailable);
 		button.setAttribute('aria-disabled', !canUse || unavailable);
 		button.title = name ? name + ' (' + key + ')' + (unavailable ? ' — unavailable' : '') : 'Weapon slot ' + key + ' (unavailable)';
+		if (!touchLayout && wetwareHelp[key]) button.title += ' · Right-click for help';
 		button.setAttribute('aria-label', name || 'Unavailable weapon slot ' + key);
 		button.setAttribute('aria-pressed', active);
 	}
@@ -440,24 +441,30 @@ const wetwareHelp = {
 	z: 'Boosts your speed.',
 	c: 'Provides biological protection.'
 };
-function addWetwareHelp(button, key) {
+function addContextHelp(element, open) {
 	let timer, origin, opened = false;
 	const cancel = () => { clearTimeout(timer); origin = null; };
-	button.addEventListener('pointerdown', e => {
+	element.addEventListener('pointerdown', e => {
+		if (e.button !== 0) return;
+		cancel();
 		opened = false;
 		origin = [e.clientX, e.clientY];
 		timer = setTimeout(() => {
 			opened = true;
-			showInfo(button.getAttribute('aria-label'), 'Wetware', wetwareHelp[key] + ' Uses energy while active.');
+			open();
 		}, 550);
 	});
-	button.addEventListener('pointermove', e => {
+	element.addEventListener('pointermove', e => {
 		if (origin && Math.hypot(e.clientX - origin[0], e.clientY - origin[1]) > 8) cancel();
 	});
-	for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, cancel);
-	button.addEventListener('contextmenu', e => e.preventDefault());
-	button.addEventListener('click', e => {
-		if (opened) { opened = false; e.stopImmediatePropagation(); }
+	for (const type of ['pointerup', 'pointercancel', 'pointerleave']) element.addEventListener(type, cancel);
+	element.addEventListener('contextmenu', e => {
+		e.preventDefault();
+		cancel();
+		if (!opened || e.button === 2) open();
+	});
+	element.addEventListener('click', e => {
+		if (opened && e.detail !== 0) { opened = false; e.stopImmediatePropagation(); }
 	}, true);
 }
 function makeEquipmentGroup(slots, weapon) {
@@ -469,7 +476,8 @@ function makeEquipmentGroup(slots, weapon) {
 		button.className = 'equipment-slot ' + (weapon ? 'weapon-slot' : 'wetware-slot');
 		button.dataset.equipmentKey = key;
 		button.append(icon(spriteId, color));
-		if (!weapon) addWetwareHelp(button, key);
+		if (!weapon) addContextHelp(button, () =>
+			showInfo(button.getAttribute('aria-label'), 'Wetware', wetwareHelp[key] + ' Uses energy while active.'));
 		button.onclick = () => {
 			if (button.getAttribute('aria-disabled') === 'true' || (!info.atCmd && !info.aimMode) || info.full || info.menu) return;
 			if (!weapon) sendMapControl('Key' + key.toUpperCase(), key);
@@ -518,21 +526,25 @@ function status(rows) {
 			return;
 		}
 		if (touchLayout && (!segs.length || segs.some(([text]) => text === 'None'))) return;
-		const row = touchLayout ? document.createElement('div') : pre;
+		const hint = segs.find(([text]) => typeof text === 'string' && meterHelp[text.trim()]);
+		const row = touchLayout ? document.createElement('div') : hint ? document.createElement('span') : pre;
 		if (touchLayout) row.className = 'touch-status-row';
 		else if (i) pre.append('\n');
-		const hint = segs.find(([text]) => typeof text === 'string' && meterHelp[text.trim()]);
-		if (touchLayout && hint) {
+		if (hint) {
 			const [title, description] = meterHelp[hint[0].trim()];
+			const open = () => showInfo(title, '', description);
+			row.classList.add('meter-help');
 			row.tabIndex = 0;
 			row.setAttribute('role', 'button');
 			row.setAttribute('aria-label', 'About ' + title);
-			row.onclick = () => showInfo(title, '', description);
+			if (touchLayout) row.onclick = open;
+			else row.title = 'Right-click or hold for help';
+			addContextHelp(row, open);
 			row.onkeydown = e => {
 				if (e.key === 'Enter' || e.key === ' ') {
 					e.preventDefault();
 					e.stopPropagation();
-					row.onclick();
+					open();
 				}
 			};
 		}
@@ -546,7 +558,7 @@ function status(rows) {
 				row.append(span);
 			}
 		}
-		if (touchLayout) pre.append(row);
+		if (row !== pre) pre.append(row);
 	});
 }
 function inventory(rows) {
@@ -604,7 +616,7 @@ function appendLogText(node, value) {
 		}
 	});
 }
-function updateReadLog(lines) {
+function updateReadLog(lines, keyCards) {
 	const dialog = $('read-log');
 	if (!lines) {
 		if (dialog.open) dialog.close();
@@ -613,7 +625,17 @@ function updateReadLog(lines) {
 	if (dialog.open) return;
 	const body = $('read-log-lines');
 	body.replaceChildren();
-	if (!lines.length) body.textContent = 'No logs collected yet.';
+	$('read-log-title').textContent = keyCards ? 'Key cards' : 'Logs';
+	if (!lines.length) body.textContent = keyCards ? 'No key cards collected yet.' : 'No logs collected yet.';
+	if (keyCards) {
+		for (const text of lines) {
+			const row = document.createElement('p');
+			row.textContent = text;
+			body.append(row);
+		}
+		dialog.showModal();
+		return;
+	}
 	let paragraph = [];
 	const flush = () => {
 		if (!paragraph.length) return;
@@ -671,7 +693,7 @@ function updateTarget(i) {
 }
 function update(i) {
 	updateTarget(i);
-	updateReadLog(i.readLog);
+	updateReadLog(i.readLog, i.readingKeyCards);
 	const prompt = i.full ? '' : i.prompt || '';
 	RvipWM.prompt.text(touchLayout ? stripKeyboardAimHint(prompt) : prompt);
 	RvipWM.prompt.wait(i.atCmd);
