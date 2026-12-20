@@ -92,8 +92,11 @@
 
 	#touch-bar, #touch-weapons { display: none; }
 	.touch-layout { --touch-rail: clamp(124px, 30vw, 230px); --touch-log: 68px; --touch-actions: 48px; }
-	.touch-layout #bar .hint, .touch-layout #bar .sep, .touch-layout #btn-audio,
-	.touch-layout #btn-layout, .touch-layout #sel-font { display: none; }
+	.touch-layout #bar, .touch-layout .wm-bar { display: none !important; }
+	.touch-layout #game { top: 0; }
+	.touch-layout .win > .t { height: 18px; pointer-events: none; }
+	.touch-layout .win > .t > :not(.name) { display: none; }
+	.touch-layout #status { top: 8px; }
 	.touch-layout #t-map, .touch-layout #t-status, .touch-layout #t-msg {
 		display: flex !important; height: auto !important; width: auto !important;
 	}
@@ -101,7 +104,13 @@
 	.touch-layout #t-status { inset: 0 0 calc(var(--touch-log) + var(--touch-actions)) auto !important; width: var(--touch-rail) !important; }
 	.touch-layout #t-msg { inset: auto 0 var(--touch-actions) 0 !important; height: var(--touch-log) !important; }
 	.touch-layout #t-inv { display: none !important; }
-	.touch-layout #statb { overflow: auto; font-size: 12px !important; }
+	.touch-layout #statb { overflow-x: hidden; overflow-y: auto; font-size: 12px !important; }
+	.touch-layout #stat { white-space: normal; }
+	.touch-status-row { min-height: 1em; overflow-wrap: anywhere; }
+	.touch-status-row img { max-width: 1em; height: auto; }
+	.touch-meter-label { display: block; color: var(--dim); }
+	#touch-target { display: none; }
+	.touch-layout #touch-target:not([hidden]) { display: block; padding: 6px; border-bottom: 1px solid var(--line); color: var(--accent); overflow-wrap: anywhere; }
 	.touch-layout #msgb { font-size: 12px !important; }
 	.touch-layout #map canvas { touch-action: none; }
 	.touch-layout #touch-weapons { display: grid; gap: 4px; padding: 5px; }
@@ -117,6 +126,15 @@
 	#touch-look svg { display: block; margin: auto; }
 	.touch-layout #menu .row { min-height: 40px; align-items: center; }
 	.touch-layout #menu { max-width: calc(100vw - 12px); }
+	#touch-scene[hidden] { display: none; }
+	#touch-scene { position: absolute; z-index: 8; inset: 0 0 var(--touch-actions); background: #000c; display: grid; place-items: center; }
+	#touch-scene canvas { max-width: 100%; max-height: 100%; image-rendering: pixelated; }
+	#touch-settings { width: min(94vw, 360px); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+	#touch-settings form { display: grid; gap: 8px; }
+	#touch-settings button, #touch-settings label { min-height: 44px; }
+	#touch-settings label { display: flex; align-items: center; gap: 8px; }
+	#touch-settings h2 { font-size: 16px; margin: 0; }
+	#touch-settings::backdrop { background: #000a; }
 	#read-log { width: min(94vw, 680px); max-height: 85dvh; padding: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 	#read-log::backdrop { background: #000a; }
 	#read-log header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -152,10 +170,11 @@
 
 <div id="game" hidden>
 	<div class="win" id="t-map"><div class="t"><span class="name">Map</span></div><div class="body" id="map"><canvas></canvas></div></div>
-	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-weapons" aria-label="Weapons"></div><pre id="stat"></pre></div></div>
+	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-target" hidden aria-live="polite"></div><div id="touch-weapons" aria-label="Weapons"></div><pre id="stat"></pre></div></div>
 	<div class="win" id="t-msg"><div class="t"><span class="name">Messages</span></div><div class="body" id="msgb"><div id="log" aria-label="Messages"></div></div></div>
 	<div class="win" id="t-inv"><div class="t"><span class="name">Inventory</span></div><div class="body wm-list" id="inv"></div></div>
 	<div id="menu" hidden></div>
+	<div id="touch-scene" hidden><canvas></canvas></div>
 	<div id="touch-bar" aria-label="Touch controls">
 		<button id="touch-look" aria-label="Examine" aria-pressed="false" title="Examine">
 			<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
@@ -166,6 +185,18 @@
 		<button id="touch-back" hidden>Back</button>
 	</div>
 </div>
+
+<dialog id="touch-settings" aria-labelledby="touch-settings-title">
+	<form method="dialog">
+		<h2 id="touch-settings-title">Settings</h2>
+		<label><input type="checkbox" id="touch-sound"> Sound effects</label>
+		<button type="button" data-action="btn-help">Help</button>
+		<button type="button" data-action="btn-export">Export save</button>
+		<button type="button" data-action="btn-import">Import save</button>
+		<button type="button" data-action="btn-new">New game</button>
+		<button>Close</button>
+	</form>
+</dialog>
 
 <dialog id="read-log" aria-labelledby="read-log-title">
 	<header><h2 id="read-log-title">Logs</h2><button id="read-log-close">Close</button></header>
