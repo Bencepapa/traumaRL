@@ -117,8 +117,18 @@
 	.touch-layout .equipment-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 	.touch-layout .equipment-slot { min-width: 0; }
 	.touch-meter-label { display: block; color: var(--dim); }
-	#touch-target { display: none; }
-	.touch-layout #touch-target:not([hidden]) { display: block; padding: 6px; border-bottom: 1px solid var(--line); color: var(--accent); overflow-wrap: anywhere; }
+	#touch-target:not([hidden]) {
+		display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; padding: 6px;
+		border-bottom: 1px solid var(--line); color: var(--accent); overflow-wrap: anywhere;
+	}
+	#map > #touch-target { position: absolute; z-index: 3; right: 0; top: 0; max-width: 45%; background: var(--panel); }
+	#target-summary { color: var(--text); font-size: 12px; }
+	#target-help { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: 0; }
+	.touch-layout #target-help { min-height: 44px; min-width: 36px; }
+	#target-info { width: min(94vw, 430px); color: var(--text); background: var(--panel); border: 1px solid var(--line); }
+	#target-info::backdrop { background: #000a; }
+	#target-info h2 { font-size: 16px; color: var(--accent); }
+	#target-info button { min-height: 44px; }
 	.touch-layout #msgb { font-size: 12px !important; }
 	.touch-layout #map canvas { touch-action: none; }
 	.equipment-label { margin-top: 6px; color: var(--dim); }
@@ -213,7 +223,7 @@
 
 <div id="game" hidden>
 	<div class="win" id="t-map"><div class="t"><span class="name">Map</span></div><div class="body" id="map"><canvas></canvas><div id="touch-tip" role="status" hidden></div></div></div>
-	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-target" hidden aria-live="polite"></div><div id="stat"></div></div></div>
+	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-target" hidden><div aria-live="polite"><div id="target-name"></div><div id="target-summary"></div></div><button id="target-help" type="button" aria-label="About selected creature" title="About selected creature (?)" hidden>?</button></div><div id="stat"></div></div></div>
 	<div class="win" id="t-msg"><div class="t"><span class="name">Messages</span></div><div class="body" id="msgb"><div id="log" aria-label="Messages"></div></div></div>
 	<div class="win" id="t-inv"><div class="t"><span class="name">Inventory</span></div><div class="body wm-list" id="inv"></div></div>
 	<div id="menu" hidden></div>
@@ -243,6 +253,15 @@
 	</form>
 </dialog>
 
+<dialog id="target-info" aria-labelledby="target-info-title">
+	<form method="dialog">
+		<h2 id="target-info-title"></h2>
+		<p id="target-info-summary"></p>
+		<p id="target-info-description"></p>
+		<button>Close</button>
+	</form>
+</dialog>
+
 <dialog id="read-log" aria-labelledby="read-log-title" aria-describedby="read-log-hint">
 	<header><h2 id="read-log-title">Logs</h2><span id="read-log-hint">Tap or press Enter to close</span></header>
 	<div id="read-log-lines" tabindex="0" autofocus></div>
@@ -266,7 +285,7 @@
 <script src="../rvip-wm.js"></script>
 <script src="../rvip-app.js"></script>
 <script src="../rvip-sound.js"></script>
-<script src="trauma.js?v=27263ec"></script>
+<script src="trauma.js?v=32f55c1"></script>
 </body>
 </html>
 
