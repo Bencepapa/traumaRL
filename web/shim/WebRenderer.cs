@@ -149,6 +149,8 @@ namespace RogueBasin{
 					sb.Append(",\"targetSummary\":").Append(Json(Game.Base.RvipTargetSummary));
 					sb.Append(",\"targetDetails\":").Append(Json(Game.Base.RvipTargetDetails));
 					sb.Append(",\"followingRoute\":").Append(Game.Base.RvipFollowingRoute ? 1 : 0);
+					var routeTarget = Game.Base.RvipRouteTarget;
+					if(routeTarget != null) sb.Append(",\"routeTarget\":[").Append(routeTarget.x).Append(',').Append(routeTarget.y).Append(']');
 					sb.Append(",\"route\":[");
 					var route = Game.Base.RvipRoute;
 					for (int j = 0; j < route.Count; j++) {

@@ -192,10 +192,14 @@ function draw() {
 	}
 	if (drawnMap && info.route?.length && !info.aimMode) {
 		const [ox, oy] = info.mapOrigin;
-		info.route.forEach(([x, y], i) => {
+		const tiles = info.route;
+		const [tx, ty] = info.routeTarget || tiles[tiles.length - 1];
+		const destination = tiles[tiles.length - 1];
+		const highlight = destination[0] === tx && destination[1] === ty ? tiles : [...tiles, [tx, ty]];
+		highlight.forEach(([x, y], i) => {
 			const col = x - ox + drawnMap.offsetX, row = y - oy + drawnMap.offsetY;
 			if (col < 0 || row < 0 || col >= w || row >= h) return;
-			const end = i === info.route.length - 1;
+			const end = i === highlight.length - 1;
 			g.fillStyle = end ? '#379aff8a' : '#327ae869';
 			g.fillRect(col * cell + 1, row * cell + 1, cell - 2, cell - 2);
 			if (end) {

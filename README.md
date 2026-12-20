@@ -9,6 +9,8 @@ Play: https://ruzzoli.de/roguelikes/traumarl/
 - Deploy: `web/deploy.sh` (from a pushed, clean checkout).
 - Port notes and status: `HANDOVER.md`.
 
+Touch-port plans: [Roadmap](ROADMAP.md).
+
 Original README below.
 
 ---

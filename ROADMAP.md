@@ -1,0 +1,21 @@
+# TraumaRL roadmap
+
+## Movement and route finding
+
+- Keep blue route previews and second-click confirmation on mouse and touchscreen.
+- Route to known elevators and the escape pod. Stop at an adjacent tile and leave the interaction to the player.
+- Keep movement interruptible by input, visible enemies, failed steps and scene changes. Continue through ordinary doors and locks the player can open.
+- Check normal doors, locked doors, elevator approaches and interruptions during a full phone playthrough.
+
+## Presentation
+
+- Prototype optional connected walls as a renderer setting. Keep doors and locks distinct and compare readability in corridors and rooms at each zoom level.
+- Add short cues for EMP and stun before experimenting with idle animation. Keep tactical effects readable on a phone.
+- Evaluate recorded or designed sound effects and a separate music setting. Check audibility and let players control both independently.
+
+## Later gameplay experiments
+
+- Compare room templates with fixed or weighted decoration positions against the current procedural placement.
+- Add context to the expanded event log where a special room, level or event warrants it.
+- Prototype destructible cover and selected walls only with a check that critical lock-and-key routes remain solvable.
+- Revisit scoring, enemy variety, floor tiles and balancing after a complete playthrough.

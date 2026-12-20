@@ -13,9 +13,10 @@ namespace RogueBasin
         AutoMode autoMode = AutoMode.None;
         bool autoSwallowKeyUp;
         readonly List<Point> route = new List<Point>();
-        Point routeStart;
+        Point routeStart, routeTarget;
         int routeLevel = -1;
         public IReadOnlyList<Point> RvipRoute => route;
+        public Point RvipRouteTarget => routeTarget;
         public bool RvipFollowingRoute => autoMode == AutoMode.Route;
         int autoMsgBase, autoLevel, autoMonstersAtStart;
         Point autoLastPos, autoLastStep;
@@ -86,6 +87,7 @@ namespace RogueBasin
         void ClearRoute()
         {
             route.Clear();
+            routeTarget = null;
             Screen.Instance.NeedsUpdate = true;
         }
 
@@ -224,7 +226,7 @@ namespace RogueBasin
                 return;
             }
 
-            if (route.Count > 0 && route[route.Count - 1] == target && routeStart == player.LocationMap && routeLevel == level)
+            if (route.Count > 0 && routeTarget == target && routeStart == player.LocationMap && routeLevel == level)
             {
                 autoMode = AutoMode.Route;
                 autoLevel = level;
@@ -235,10 +237,20 @@ namespace RogueBasin
             }
 
             ClearRoute();
+            var map = dungeon.Levels[level];
+            if (!map.mapSquares[target.x, target.y].SeenByPlayer) return;
             var occupied = new HashSet<Point>(monsters.Select(m => m.LocationMap));
-            if (!AutoPassable(dungeon, player, level, target) || occupied.Contains(target)) return;
+            bool approach = IsRouteExit(dungeon, level, target);
+            if ((!approach && !AutoPassable(dungeon, player, level, target)) || occupied.Contains(target)) return;
             route.AddRange(FindAutoPath(player.LocationMap,
-                pt => !occupied.Contains(pt) && AutoPassable(dungeon, player, level, pt), pt => pt == target, pt => true));
+                pt => !occupied.Contains(pt) && AutoPassable(dungeon, player, level, pt),
+                pt => approach ? Utility.GetDistanceBetween(pt, target) < 1.5 : pt == target, pt => true));
+            if (route.Count == 0)
+            {
+                Game.MessageQueue.AddMessage("No known route to that tile.");
+                return;
+            }
+            routeTarget = target;
             routeStart = player.LocationMap;
             routeLevel = level;
         }
@@ -247,7 +259,12 @@ namespace RogueBasin
         {
             var start = player.LocationMap;
             if (route.Count > 0 && route[0] == start) route.RemoveAt(0);
-            if (route.Count == 0) { AutoStop(null); return false; }
+            if (route.Count == 0)
+            {
+                var message = IsRouteExit(dungeon, level, routeTarget) ? "Select the exit again to use it." : null;
+                AutoStop(message);
+                return false;
+            }
 
             var next = route[0];
             if (monsters.Any(m => m.LocationMap == next) || !AutoPassable(dungeon, player, level, next)
@@ -257,7 +274,21 @@ namespace RogueBasin
                 AutoStop(null);
                 return false;
             }
-            return TakeAutoStep(dungeon, start, next);
+            bool locked = dungeon.GetTerrainAtPoint(level, next) == MapTerrain.ClosedLock;
+            bool advanced = TakeAutoStep(dungeon, start, next);
+            // A successful lock announcement is expected. Other messages still interrupt the route.
+            if (locked && dungeon.GetTerrainAtPoint(level, next) == MapTerrain.OpenLock
+                && Game.MessageQueue.AddedCount == autoMsgBase + 1
+                && Game.MessageQueue.GetMessages().LastOrDefault()?.StartsWith("You open the door with your ") == true)
+                autoMsgBase = Game.MessageQueue.AddedCount;
+            return advanced;
+        }
+
+        static bool IsRouteExit(Dungeon dungeon, int level, Point point)
+        {
+            if (point == null) return false;
+            var feature = dungeon.FeatureAtSpace(level, point);
+            return feature is Features.Elevator || feature is Features.EscapePod;
         }
 
         static bool AutoPassable(Dungeon dungeon, Player player, int level, Point point)
