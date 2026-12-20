@@ -190,10 +190,10 @@ function draw() {
 		const o = (x0 + x + (y0 + y) * C) * S, n = scr[o];
 		for (let l = 0; l < n; l++) { const p = o + 1 + l * 3; g.drawImage(sprite(scr[p], scr[p + 1], scr[p + 2]), x * cell, y * cell, cell, cell); }
 	}
-	if (touchLayout && drawnMap && info.route?.length && !info.aimMode) {
+	if (drawnMap && info.route?.length && !info.aimMode) {
 		const [ox, oy] = info.mapOrigin;
 		info.route.forEach(([x, y], i) => {
-			const col = x - ox, row = y - oy;
+			const col = x - ox + drawnMap.offsetX, row = y - oy + drawnMap.offsetY;
 			if (col < 0 || row < 0 || col >= w || row >= h) return;
 			const end = i === info.route.length - 1;
 			g.fillStyle = end ? '#379aff8a' : '#327ae869';
@@ -284,7 +284,7 @@ function setupTouch() {
 	}
 
 	canvas.addEventListener('pointerdown', event => {
-		if (event.button !== 0 || !drawnMap || info.full || info.menu || ended || (!touchLayout && !info.aimMode)) return;
+		if (event.button !== 0 || !drawnMap || info.full || info.menu || ended) return;
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		canvas.setPointerCapture(event.pointerId);
 		if (pointers.size === 1) tapStart = dragOrigin = pointers.get(event.pointerId);
@@ -382,22 +382,25 @@ function sendMapControl(code, key) {
 	sendKey(code, key, '');
 }
 function updateTouch(i) {
-	if (!touchLayout) return;
 	const atMap = !!i.atCmd && !i.full && !i.menu;
 	const inspecting = i.aimMode === 'inspect', aiming = i.aimMode === 'aim';
 	const tip = $('touch-tip');
-	const help = aiming ? 'Tap a target to select it. Tap it again or press Fire to shoot.'
-		: inspecting ? 'Tap a tile to examine it.'
-		: i.followingRoute ? 'Tap anywhere to stop.'
-		: i.route?.length ? 'Tap the destination again to follow the blue route.' : '';
+	const click = touchLayout ? 'Tap' : 'Click';
+	const help = touchLayout && aiming ? (i.aimLabel === 'Throw'
+		? 'Tap a tile to aim the throw. Tap it again or press Throw.'
+		: 'Tap a target to select it. Tap it again or press Fire to shoot.')
+		: touchLayout && inspecting ? 'Tap a tile to examine it.'
+		: i.followingRoute ? click + ' the map to stop.'
+		: i.route?.length ? click + ' the destination again to follow the blue route.' : '';
 	if (tip.textContent !== help) tip.textContent = help;
 	tip.hidden = !help || !!i.full;
+	if (!touchLayout) return;
 	$('touch-look').disabled = !atMap && !inspecting && !aiming;
 	$('touch-look').setAttribute('aria-pressed', inspecting);
 	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap && !aiming && !inspecting;
 	$('touch-confirm').hidden = !aiming && !atMap && !i.full;
 	$('touch-confirm').disabled = !i.full && !i.canAim;
-	$('touch-confirm').textContent = i.full ? 'Continue' : 'Fire';
+	$('touch-confirm').textContent = i.full ? 'Continue' : i.aimLabel || 'Fire';
 	$('touch-back').hidden = atMap && !i.menu;
 
 }
@@ -667,7 +670,7 @@ function updateReadLog(lines, keyCards) {
 	dialog.showModal();
 }
 function stripKeyboardAimHint(text) {
-	return text.replace(/Move the cursor to examine\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').replace(/Find a target\.\s+[fx]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
+	return text.replace(/Move the cursor to examine\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').replace(/Find a target\.\s+[fxt]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
 }
 function showInfo(title, summary, description) {
 	if (info.followingRoute) sendKey('Escape', 'Escape', '');
