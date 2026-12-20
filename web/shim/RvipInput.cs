@@ -40,6 +40,7 @@ namespace RogueBasin{
 		}
 		public KeyboardEventArgs ToSdl(){
 			if(Code == "RvipAim") return new KeyboardEventArgs(Key.Unknown, ModifierKeys.None, "map:aim", false);
+			if(Code == "RvipEquip") return new KeyboardEventArgs(Key.Unknown, ModifierKeys.None, "map:equip:" + KeyName, false);
 			if(Code == "RvipTap") return new KeyboardEventArgs(Key.Unknown, ModifierKeys.None, "map:" + KeyName, false);
 			ModifierKeys m = ModifierKeys.None;
 			if(Shift) m |= ModifierKeys.LeftShift; if(Ctrl) m |= ModifierKeys.LeftControl; if(Alt) m |= ModifierKeys.LeftAlt;
@@ -85,7 +86,7 @@ namespace RogueBasin{
 					continue;
 				}
 				if(p[0] == "RvipSave"){ if(InMainLoop) RvipSave.Request(); continue; } //the page asks (tab hidden / closed)
-				if((p[0] == "RvipTap" || p[0] == "RvipAim") && !InMainLoop) continue;
+				if((p[0] == "RvipTap" || p[0] == "RvipAim" || p[0] == "RvipEquip") && !InMainLoop) continue;
 				var k = new RvipKey{ Code = p[0], KeyName = p[1], Shift = p[2].Contains('s'), Ctrl = p[2].Contains('c'), Alt = p[2].Contains('a') };
 				if(k.Code == "ShiftLeft" || k.Code == "ShiftRight" || k.Code.StartsWith("Control") || k.Code.StartsWith("Alt") || k.Code.StartsWith("Meta")) continue;
 				return k;

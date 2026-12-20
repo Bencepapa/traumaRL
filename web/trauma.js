@@ -279,31 +279,36 @@ function setupTouch() {
 	canvas.addEventListener('lostpointercapture', endPointer);
 	$('touch-look').onclick = () => {
 		if (info.aimMode === 'inspect') sendKey('Escape', 'Escape', '');
-		else if (info.atCmd) sendKey('KeyX', 'x', '');
+		else sendMapControl('KeyX', 'x');
 	};
-	$('touch-menu').onclick = () => sendKey('Enter', 'Enter', '');
-	$('touch-inventory').onclick = () => sendKey('KeyI', 'i', '');
+	$('touch-menu').onclick = () => sendMapControl('Enter', 'Enter');
+	$('touch-inventory').onclick = () => sendMapControl('KeyI', 'i');
 	$('touch-confirm').onclick = () => {
-		if (info.aimMode === 'aim') sendKey('KeyF', 'f', '');
-		else if (info.full) sendKey('Enter', 'Enter', '');
+		if (info.full) sendKey('Enter', 'Enter', '');
+		else sendKey('RvipAim', '', '');
 	};
 	$('touch-back').onclick = () => sendKey('Escape', 'Escape', '');
 	new ResizeObserver(redraw).observe($('map'));
 }
 
+function sendMapControl(code, key) {
+	if (info.aimMode) sendKey('Escape', 'Escape', '');
+	sendKey(code, key, '');
+}
 function updateTouch(i) {
 	if (!touchLayout) return;
 	const atMap = !!i.atCmd && !i.full && !i.menu;
-	const inspecting = i.aimMode === 'inspect';
+	const inspecting = i.aimMode === 'inspect', aiming = i.aimMode === 'aim';
 	if (!i.readLog) {
 		const target = $('touch-target');
 		target.hidden = !i.targetName;
 		if (target.textContent !== (i.targetName || '')) target.textContent = i.targetName || '';
 	}
-	$('touch-look').disabled = !atMap && !inspecting;
+	$('touch-look').disabled = !atMap && !inspecting && !aiming;
 	$('touch-look').setAttribute('aria-pressed', inspecting);
-	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap;
-	$('touch-confirm').hidden = i.aimMode !== 'aim' && !i.full;
+	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap && !aiming && !inspecting;
+	$('touch-confirm').hidden = !aiming && !atMap && !i.full;
+	$('touch-confirm').disabled = !i.full && !i.canAim;
 	$('touch-confirm').textContent = i.full ? 'Continue' : 'Fire';
 	$('touch-back').hidden = atMap && !i.menu;
 
@@ -320,7 +325,7 @@ function equipmentRow(segs) {
 	});
 }
 function updateEquipmentSlots(i) {
-	const canUse = !!i.atCmd && !i.full && !i.menu;
+	const canUse = !!(i.atCmd || i.aimMode) && !i.full && !i.menu;
 	const items = new Map((i.inv || []).filter(([, key]) => key).map(([label, key]) => [key, label]));
 	for (const button of $('stat').querySelectorAll('[data-equipment-key]')) {
 		const key = button.dataset.equipmentKey, label = items.get(key);
@@ -343,10 +348,13 @@ function makeEquipmentGroup(slots, weapon) {
 		button.dataset.equipmentKey = key;
 		button.append(icon(spriteId, color));
 		button.onclick = () => {
-			if (!info.atCmd || info.full || info.menu) return;
-			if (!weapon) sendKey('Key' + key.toUpperCase(), key, '');
-			else if (button.getAttribute('aria-pressed') === 'true') sendKey('RvipAim', '', '');
-			else sendKey('Digit' + key, key, '');
+			if ((!info.atCmd && !info.aimMode) || info.full || info.menu) return;
+			if (!weapon) sendMapControl('Key' + key.toUpperCase(), key);
+			else if (info.aimMode === 'aim') {
+				if (button.getAttribute('aria-pressed') === 'true') sendKey('RvipAim', '', '');
+				else sendKey('RvipEquip', key, '');
+			} else if (button.getAttribute('aria-pressed') === 'true' && info.atCmd) sendKey('RvipAim', '', '');
+			else sendMapControl('Digit' + key, key);
 		};
 		group.append(button);
 	}
@@ -358,6 +366,12 @@ function status(rows) {
 	if (pre._k === k) return;
 	pre._k = k; pre.replaceChildren();
 	let weaponGrid;
+	const energy = touchLayout ? rows.findIndex(row => row.some(([text]) => text === 'EN:')) : -1;
+	const shield = touchLayout ? rows.findIndex(row => row.some(([text]) => text === 'SD:')) : -1;
+	if (shield >= 0 && energy > shield + 2) {
+		const next = shield + 2;
+		rows = [...rows.slice(0, next), ...rows.slice(energy, energy + 2), ...rows.slice(next, energy), ...rows.slice(energy + 2)];
+	}
 	rows.forEach((segs, i) => {
 		const slots = equipmentRow(segs);
 		if (slots.length) {
@@ -375,10 +389,12 @@ function status(rows) {
 				weaponGrid.setAttribute('role', 'group');
 				weaponGrid.setAttribute('aria-label', 'Weapons');
 				pre.append(weaponGrid);
-			}
-			weaponGrid.append(makeEquipmentGroup(slots, true));
+				const weapons = touchLayout ? rows.flatMap(equipmentRow).filter(([key]) => /^[1-9]$/.test(key)) : slots;
+				weaponGrid.append(makeEquipmentGroup(weapons, true));
+			} else if (!touchLayout) weaponGrid.append(makeEquipmentGroup(slots, true));
 			return;
 		}
+		if (touchLayout && (!segs.length || segs.some(([text]) => text === 'None'))) return;
 		const row = touchLayout ? document.createElement('div') : pre;
 		if (touchLayout) row.className = 'touch-status-row';
 		else if (i) pre.append('\n');

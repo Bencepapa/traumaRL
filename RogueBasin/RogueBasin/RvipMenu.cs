@@ -196,12 +196,32 @@ namespace RogueBasin
             }
         }
 
+        private bool RvipEquipWhileAiming(int slot)
+        {
+            if (RvipAimMode != "aim" || !ItemMapping.WeaponMapping.TryGetValue(slot, out var type)) return true;
+
+            var player = Game.Dungeon.Player;
+            type = player.HeavyWeaponTranslation(type);
+            if (!player.IsInventoryTypeAvailable(type)) return true;
+
+            player.EquipInventoryItemType(type);
+            if (player.GetEquippedWeapon()?.HasFireAction() == true)
+                TargetWeapon(currentTarget);
+            else
+                TargettingKeyboardEvent(RvipKey(Key.Escape, ""));
+            Screen.Instance.NeedsUpdate = true;
+            return true;
+        }
+
         private bool RvipMapTap(ref KeyboardEventArgs args)
         {
-            if (args.Key != Key.Unknown || !args.KeyboardCharacter.StartsWith("map:")) return false;
+            if (args.Key != Key.Unknown || args.KeyboardCharacter?.StartsWith("map:") != true) return false;
+            if (args.KeyboardCharacter.StartsWith("map:equip:") &&
+                int.TryParse(args.KeyboardCharacter.Substring("map:equip:".Length), out int slot))
+                return RvipEquipWhileAiming(slot);
             if (args.KeyboardCharacter == "map:aim")
             {
-                if (!RvipAtCmd || Game.Dungeon.Player.GetEquippedWeapon()?.HasFireAction() != true)
+                if ((!RvipAtCmd && RvipAimMode != "aim") || Game.Dungeon.Player.GetEquippedWeapon()?.HasFireAction() != true)
                     return true;
                 args = new KeyboardEventArgs(Key.F, ModifierKeys.None, "f", false);
                 return false;
@@ -218,7 +238,18 @@ namespace RogueBasin
 
             if (parts[1] != "move")
             {
-                if (RvipAimMode == parts[1]) SetTargetPosition(new Point(x, y));
+                if (RvipAimMode != parts[1]) return true;
+                var target = new Point(x, y);
+                if (RvipAimMode == "aim" && target == currentTarget && Screen.Instance.SetTargetInRange)
+                {
+                    var monster = Game.Dungeon.MapSquareContents(level, target).monster;
+                    if (monster != null && monster.Alive && !monster.Charmed)
+                    {
+                        args = RvipKey(Key.F, "f");
+                        return false;
+                    }
+                }
+                SetTargetPosition(target);
                 return true;
             }
 

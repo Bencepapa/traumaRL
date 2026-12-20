@@ -2122,7 +2122,7 @@ namespace RogueBasin
         /// Fire weapon. Returns if time passes.
         /// </summary>
         /// <returns></returns>
-        private void TargetWeapon()
+        private void TargetWeapon(Point preferredTarget = null)
         {
             Dungeon dungeon = Game.Dungeon;
             Player player = Game.Dungeon.Player;
@@ -2148,7 +2148,8 @@ namespace RogueBasin
             CreatureFOV currentFOV = Game.Dungeon.CalculateCreatureFOV(Game.Dungeon.Player);
 
             targettingAction = TargettingAction.Weapon;
-            TargetAttack(range, targetType, spreadAngle, 'f', currentFOV);
+            if (preferredTarget == null) TargetAttack(range, targetType, spreadAngle, 'f', currentFOV);
+            else GetTargetFromPlayer(preferredTarget, targetType, range, spreadAngle, 'f', currentFOV);
         }
 
         private bool FireTargettedWeapon(Point target) {
@@ -2482,12 +2483,14 @@ namespace RogueBasin
             else
             {
                 Screen.Instance.SetTargetInRange = false;
+                ResetViewPanel();
             }
 
             Game.MessageQueue.AddMessage("Find a target. " + confirmChar + " to confirm. ESC to exit.");
 
             inputState = InputState.Targetting;
             currentTarget = start;
+            currentTargetRange = range;
         }
 
         private static SquareContents SetViewPanelToTargetAtSquare(Point start)
