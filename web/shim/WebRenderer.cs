@@ -120,6 +120,11 @@ namespace RogueBasin{
 			}
 			if(Game.Base != null){
 				sb.Append(",\"atCmd\":").Append(Game.Base.RvipAtCmd && !full ? 1 : 0);
+				if(!full){
+					var origin = scr.RvipMapOrigin;
+					sb.Append(",\"mapOrigin\":[").Append(origin.x).Append(',').Append(origin.y).Append(',').Append(scr.LevelToDisplay).Append(']');
+					sb.Append(",\"aimMode\":").Append(Json(Game.Base.RvipAimMode));
+				}
 				sb.Append(",\"unsaved\":").Append(RvipSave.Unsaved ? 1 : 0);
 				string inv = "[]"; try{ inv = Game.Base.RvipInventoryJson(); } catch(Exception){ }
 				sb.Append(",\"inv\":").Append(inv);

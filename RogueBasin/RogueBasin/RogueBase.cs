@@ -174,6 +174,9 @@ namespace RogueBasin
                 return;
             }
 
+            if (RvipMapTap(ref args))
+                return;
+
             //RVIP: Enter command menu and item menus
             if (RvipMenuKey(ref args))
                 return;
@@ -1241,31 +1244,7 @@ namespace RogueBasin
 
             if (wasDirection)
             {
-                Point newPoint = new Point(currentTarget.x + direction.x, currentTarget.y + direction.y);
-
-                int level = Game.Dungeon.Player.LocationLevel;
-
-                if (newPoint.x < 0 || newPoint.x >= Game.Dungeon.Levels[level].width || newPoint.y < 0 || newPoint.y >= Game.Dungeon.Levels[level].height)
-                    return;
-
-                //Otherwise OK
-                currentTarget = newPoint;
-
-                CreatureFOV currentFOV = Game.Dungeon.CalculateCreatureFOV(Game.Dungeon.Player);
-
-                if ((currentTargetRange == -1 && currentFOV.CheckTileFOV(newPoint.x, newPoint.y))
-                    || Utility.TestRangeFOVForWeapon(Game.Dungeon.Player, newPoint, currentTargetRange, currentFOV))
-                {
-                    Screen.Instance.SetTargetInRange = true;
-                    SquareContents sqC = SetViewPanelToTargetAtSquare(currentTarget);
-                }
-                else
-                    Screen.Instance.SetTargetInRange = false;
-
-                //Update screen
-                Screen.Instance.Target = newPoint;
-                Game.MessageQueue.AddMessage("Find a target. " + 'f' + " to confirm. ESC to exit.");
-
+                SetTargetPosition(currentTarget + direction);
                 return;
             }
 
@@ -1291,6 +1270,24 @@ namespace RogueBasin
                     }
                 }
             }
+        }
+
+        private void SetTargetPosition(Point target)
+        {
+            var player = Game.Dungeon.Player;
+            var map = Game.Dungeon.Levels[player.LocationLevel];
+            if (target.x < 0 || target.y < 0 || target.x >= map.width || target.y >= map.height)
+                return;
+
+            currentTarget = Screen.Instance.Target = target;
+            var fov = Game.Dungeon.CalculateCreatureFOV(player);
+            bool visible = currentTargetRange == -1
+                ? fov.CheckTileFOV(target.x, target.y)
+                : Utility.TestRangeFOVForWeapon(player, target, currentTargetRange, fov);
+            Screen.Instance.SetTargetInRange = visible;
+            if (visible) SetViewPanelToTargetAtSquare(target);
+            else ResetViewPanel();
+            Screen.Instance.NeedsUpdate = true;
         }
 
         private void ScreenLevelDown()
@@ -2106,6 +2103,7 @@ namespace RogueBasin
         /// <returns></returns>
         private bool Examine(bool permissive)
         {
+            targettingAction = TargettingAction.Examine;
             CreatureFOV currentFOV;
             
             if(permissive)

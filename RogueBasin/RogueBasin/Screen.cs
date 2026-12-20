@@ -293,6 +293,7 @@ namespace RogueBasin {
 
         //RVIP stage 5: the screen areas the web page shows as its own windows (map viewport, stats panel inside its frame, message rows)
         public System.Drawing.Rectangle RvipMapRect { get { return new System.Drawing.Rectangle(mapTopLeftBase.x, mapTopLeftBase.y, mapBotRightBase.x - mapTopLeftBase.x + 1, mapBotRightBase.y - mapTopLeftBase.y + 1); } }
+        public Point RvipMapOrigin { get { return viewTL; } }
         public System.Drawing.Rectangle RvipStatsRect { get { return new System.Drawing.Rectangle(statsDisplayTopLeft.x + 1, statsDisplayTopLeft.y, statsDisplayBotRight.x - statsDisplayTopLeft.x, statsDisplayBotRight.y - statsDisplayTopLeft.y + 1); } }
         public System.Drawing.Rectangle RvipMsgRect { get { return new System.Drawing.Rectangle(msgDisplayTopLeft.x, msgDisplayTopLeft.y, msgDisplayBotRight.x - msgDisplayTopLeft.x + 1, msgDisplayNumLines); } }
 
@@ -311,6 +312,15 @@ namespace RogueBasin {
             tileMap = null;
             if (Game.Dungeon != null && Game.Dungeon.Player != null)
                 CenterViewOnPoint(Game.Dungeon.Player.LocationLevel, Game.Dungeon.Player.LocationMap);
+            NeedsUpdate = true;
+        }
+
+        public void RvipSetCamera(int width, int height, int x, int y, int level)
+        {
+            if (Game.Dungeon?.Player == null || LevelToDisplay != level) return;
+            RvipSetView(width, height);
+            viewTL = new Point(x, y);
+            RestrictViewpointToMap();
             NeedsUpdate = true;
         }
 

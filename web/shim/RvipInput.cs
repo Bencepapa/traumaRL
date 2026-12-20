@@ -39,6 +39,8 @@ namespace RogueBasin{
 			return Key.Unknown;
 		}
 		public KeyboardEventArgs ToSdl(){
+			if(Code == "RvipAim") return new KeyboardEventArgs(Key.Unknown, ModifierKeys.None, "map:aim", false);
+			if(Code == "RvipTap") return new KeyboardEventArgs(Key.Unknown, ModifierKeys.None, "map:" + KeyName, false);
 			ModifierKeys m = ModifierKeys.None;
 			if(Shift) m |= ModifierKeys.LeftShift; if(Ctrl) m |= ModifierKeys.LeftControl; if(Alt) m |= ModifierKeys.LeftAlt;
 			return new KeyboardEventArgs(SdlKey(Code), m, Char.ToString(), false);
@@ -75,7 +77,15 @@ namespace RogueBasin{
 				string[] p = s.Split('\t');
 				if(p.Length < 3) continue;
 				if(p[0] == "RvipView"){ var v = p[1].Split(','); int w, h; if(v.Length == 2 && int.TryParse(v[0], out w) && int.TryParse(v[1], out h) && Screen.Instance != null) Screen.Instance.RvipSetView(w, h); continue; }
+				if(p[0] == "RvipCamera"){
+					var v = p[1].Split(',');
+					if(InMainLoop && v.Length == 5 && int.TryParse(v[0], out int w) && int.TryParse(v[1], out int h)
+						&& int.TryParse(v[2], out int x) && int.TryParse(v[3], out int y) && int.TryParse(v[4], out int level))
+						Screen.Instance?.RvipSetCamera(w, h, x, y, level);
+					continue;
+				}
 				if(p[0] == "RvipSave"){ if(InMainLoop) RvipSave.Request(); continue; } //the page asks (tab hidden / closed)
+				if((p[0] == "RvipTap" || p[0] == "RvipAim") && !InMainLoop) continue;
 				var k = new RvipKey{ Code = p[0], KeyName = p[1], Shift = p[2].Contains('s'), Ctrl = p[2].Contains('c'), Alt = p[2].Contains('a') };
 				if(k.Code == "ShiftLeft" || k.Code == "ShiftRight" || k.Code.StartsWith("Control") || k.Code.StartsWith("Alt") || k.Code.StartsWith("Meta")) continue;
 				return k;

@@ -161,6 +161,47 @@ namespace RogueBasin
         }
         /// RVIP stage 5: the game waits for a map command (no menu, no targetting, no movie)
         public bool RvipAtCmd { get { return inputState == InputState.MapMovement && rvipMenu == null; } }
+        public string RvipAimMode
+        {
+            get
+            {
+                if (inputState != InputState.Targetting) return "";
+                return targettingAction == TargettingAction.Examine ? "inspect" : "aim";
+            }
+        }
+
+        private bool RvipMapTap(ref KeyboardEventArgs args)
+        {
+            if (args.Key != Key.Unknown || !args.KeyboardCharacter.StartsWith("map:")) return false;
+            if (args.KeyboardCharacter == "map:aim")
+            {
+                if (!RvipAtCmd || Game.Dungeon.Player.GetEquippedWeapon()?.HasFireAction() != true)
+                    return true;
+                args = new KeyboardEventArgs(Key.F, ModifierKeys.None, "f", false);
+                return false;
+            }
+            var parts = args.KeyboardCharacter.Split(':');
+            if (parts.Length != 5 || !int.TryParse(parts[2], out int level)
+                || !int.TryParse(parts[3], out int x) || !int.TryParse(parts[4], out int y))
+                return true;
+
+            var player = Game.Dungeon.Player;
+            if (level != player.LocationLevel) return true;
+            var map = Game.Dungeon.Levels[level];
+            if (x < 0 || y < 0 || x >= map.width || y >= map.height) return true;
+
+            if (parts[1] != "move")
+            {
+                if (RvipAimMode == parts[1]) SetTargetPosition(new Point(x, y));
+                return true;
+            }
+
+            if (!RvipAtCmd) return true;
+            int dx = x - player.LocationMap.x, dy = y - player.LocationMap.y;
+            if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || (dx == 0 && dy == 0)) return true;
+            args = new KeyboardEventArgs(Key.Keypad5 + dx - 3 * dy, ModifierKeys.None, "\0", false);
+            return false;
+        }
 
         static string RvipJson(string s)
         {
