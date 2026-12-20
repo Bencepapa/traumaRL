@@ -91,7 +91,7 @@
 	#help-body .plus { color: var(--dim); margin: 0 2px; }
 
 	#touch-bar { display: none; }
-	.touch-layout { --touch-rail: clamp(124px, 30vw, 230px); --touch-log: 68px; --touch-actions: 48px; }
+	.touch-layout { --touch-rail: clamp(162px, 34vw, 230px); --touch-log: 68px; --touch-actions: 48px; }
 	.touch-layout #bar, .touch-layout .wm-bar { display: none !important; }
 	.touch-layout #game { top: 0; }
 	.touch-layout .win > .t { height: 18px; pointer-events: none; }
@@ -107,7 +107,9 @@
 	.touch-layout #statb { overflow-x: hidden; overflow-y: auto; font-size: 12px !important; }
 	.touch-layout #stat { white-space: normal; }
 	.touch-status-row { min-height: 1em; overflow-wrap: anywhere; }
-	.touch-status-row img { max-width: 1em; height: auto; }
+	.touch-status-row img { width: 10px; height: 10px; max-width: 1em; }
+	.touch-layout .equipment-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.touch-layout .equipment-slot { min-width: 0; }
 	.touch-meter-label { display: block; color: var(--dim); }
 	#touch-target { display: none; }
 	.touch-layout #touch-target:not([hidden]) { display: block; padding: 6px; border-bottom: 1px solid var(--line); color: var(--accent); overflow-wrap: anywhere; }
@@ -255,7 +257,7 @@
 <script src="../rvip-wm.js"></script>
 <script src="../rvip-app.js"></script>
 <script src="../rvip-sound.js"></script>
-<script src="trauma.js?v=3948dcb"></script>
+<script src="trauma.js?v=ed206a9"></script>
 </body>
 </html>
 
