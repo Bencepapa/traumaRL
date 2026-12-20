@@ -59,6 +59,7 @@ namespace RogueBasin
             m.Rows.Add(new RvipEntry { Label = "Walk to elevator up", KeyName = "<", Run = RvipKey(Key.LessThan, "<", true) });
             m.Rows.Add(new RvipEntry { Label = "Walk to elevator down", KeyName = ">", Run = RvipKey(Key.GreaterThan, ">", true) });
             m.Rows.Add(RvipHeader("Other"));
+            m.Rows.Add(new RvipEntry { Label = "Read logs", KeyName = "L", Run = RvipKey(Key.L, "L", true) });
             m.Rows.Add(new RvipEntry { Label = "Help", KeyName = "?", Run = RvipKey(Key.Slash, "?", true) });
             if (RvipLockDebug)
             {

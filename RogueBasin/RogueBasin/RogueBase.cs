@@ -561,8 +561,7 @@ namespace RogueBasin
                                     break;
 
                                 case Key.L:
-                                    SetLogScreen();
-                                    DisableLogScreen();
+                                    Screen.Instance.DrawLogList();
                                     timeAdvances = false;
                                     break;
 
@@ -1906,20 +1905,6 @@ namespace RogueBasin
         {
             Screen.Instance.ShowClueList = false;
         }
-
-        private void SetLogScreen()
-        {
-            Screen.Instance.ShowLogList = true;
-        }
-
-        private void DisableLogScreen()
-        {
-            Screen.Instance.ShowLogList = false;
-        }
-
-
-        
-
 
         /// <summary>
         /// Throw weapon. Returns if time passes.

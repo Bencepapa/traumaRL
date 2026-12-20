@@ -102,6 +102,13 @@ function sendKey(code, key, mods) {
 	Atomics.notify(ring, 0);
 }
 function onKey(e) {
+	if ($('read-log').open) {
+		if (!e.repeat && (e.key === 'Enter' || e.key === 'Escape' || e.key === 'x')) {
+			e.preventDefault();
+			sendKey('Enter', 'Enter', '');
+		}
+		return;
+	}
 	if (!ring || !app.running || e.metaKey) return;
 	if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
 	if (/^(Shift|Control|Alt|Meta)/.test(e.code) || e.key === 'Dead' || /^F(5|11|12)$/.test(e.key)) return;
@@ -353,7 +360,18 @@ function menu(m) {
 	box.hidden = false;
 	RvipWM.popup(box, { center: true });
 }
+function updateReadLog(lines) {
+	const dialog = $('read-log');
+	if (!lines) {
+		if (dialog.open) dialog.close();
+		return;
+	}
+	if (dialog.open) return;
+	$('read-log-lines').textContent = lines.join('\n') || 'No logs collected yet.';
+	dialog.showModal();
+}
 function update(i) {
+	updateReadLog(i.readLog);
 	RvipWM.prompt.text(i.full ? '' : i.prompt || '');
 	RvipWM.prompt.wait(i.atCmd);
 	if (i.log) i.log.forEach(l => RvipWM.log($('log'), l));
@@ -396,6 +414,9 @@ async function makeWM() {
 	wm.apply();
 }
 function bar() {
+	const closeLog = () => sendKey('Enter', 'Enter', '');
+	$('read-log-close').onclick = closeLog;
+	$('read-log').oncancel = event => { event.preventDefault(); closeLog(); };
 	RvipWM.dropdown($('btn-file'), $('menu-file'));
 	RvipWM.dropdown($('btn-audio'), $('menu-audio'));
 	$('chk-sound').onchange = function () { L.sound = this.checked; saveLayout(); this.blur(); };

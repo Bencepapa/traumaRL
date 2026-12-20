@@ -621,6 +621,8 @@ namespace RogueBasin {
             return new Tuple<int, int>(width, height);
         }
 
+        public IReadOnlyList<string> RvipLogLines { get; private set; }
+
         public void PlayLog(LogEntry logEntry)
         {
             try
@@ -637,11 +639,19 @@ namespace RogueBasin {
 
                 movieFrames.Add(logFrame);
 
+                RvipLogLines = allLines;
                 PlayMovieFrames(false);
+                FlushConsole();
+                WaitForEnterKey();
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Failed to play movie from frames " + ex.Message);
+            }
+            finally
+            {
+                RvipLogLines = null;
+                NeedsUpdate = true;
             }
         }
 
@@ -1100,9 +1110,6 @@ namespace RogueBasin {
             if (ShowClueList)
                 DrawCluesList();
 
-            if (ShowLogList)
-                DrawLogList();
-
             if(MoviesToPlay())
                 PlayFirstMovieInQueue();
         }
@@ -1325,7 +1332,6 @@ namespace RogueBasin {
 
         public bool ShowClueList { get; set; }
 
-        public bool ShowLogList { get; set; }
 
         enum Direction { up, down, none };
 
@@ -1434,7 +1440,7 @@ namespace RogueBasin {
         /// <summary>
         /// Draw the msg history and allow the player to scroll
         /// </summary>
-        private void DrawLogList()
+        internal void DrawLogList()
         {
             //Draw frame - same as inventory
             DrawFrame(inventoryTL.x, inventoryTL.y, inventoryTR.x - inventoryTL.x + 1, inventoryBL.y - inventoryTL.y + 1, true, mapFrameColor);
@@ -1469,8 +1475,15 @@ namespace RogueBasin {
                 }
             }
 
-            //Display list
-            DisplayStringList(inventoryListX, inventoryListW, inventoryListY, inventoryListH, new LinkedList<string>(clueLines), normalMovieColor);
+            RvipLogLines = clueLines;
+            try
+            {
+                DisplayStringList(inventoryListX, inventoryListW, inventoryListY, inventoryListH, new LinkedList<string>(clueLines), normalMovieColor);
+            }
+            finally
+            {
+                RvipLogLines = null;
+            }
         }
 
         private void DisplayStringList(int inventoryListX, int inventoryListW, int inventoryListY, int inventoryListH, LinkedList<string> msgHistory, System.Drawing.Color textColor)
@@ -1545,6 +1558,11 @@ namespace RogueBasin {
                         case KeyCode.TCODK_KP2:
                         case KeyCode.TCODK_DOWN:
                             dir = Direction.down;
+                            break;
+
+                        case KeyCode.TCODK_ENTER:
+                        case KeyCode.TCODK_ESCAPE:
+                            if (RvipLogLines != null) keepLooping = false;
                             break;
 
                         case KeyCode.TCODK_PAGEUP:

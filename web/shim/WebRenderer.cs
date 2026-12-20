@@ -68,6 +68,14 @@ namespace RogueBasin{
 		void Panes(StringBuilder sb){
 			var scr = Screen.Instance;
 			if(scr == null) return;
+			if(scr.RvipLogLines != null){
+				sb.Append(",\"readLog\":[");
+				for(int j = 0; j < scr.RvipLogLines.Count; j++){
+					if(j > 0) sb.Append(',');
+					sb.Append(Json(scr.RvipLogLines[j]));
+				}
+				sb.Append(']');
+			}
 			Rectangle m = scr.RvipMapRect, st = scr.RvipStatsRect, ms = scr.RvipMsgRect;
 			sb.Append(",\"full\":").Append(full ? 1 : 0);
 			sb.Append(",\"map\":[").Append(m.X).Append(',').Append(m.Y).Append(',').Append(m.Width).Append(',').Append(m.Height).Append(']');
