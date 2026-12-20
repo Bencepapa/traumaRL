@@ -177,7 +177,7 @@ namespace RogueBasin
             {
                 if (inputState != InputState.Targetting) return "";
                 var screen = Screen.Instance;
-                if (!screen.SetTargetInRange) return RvipAimMode == "aim" ? "Out of range or sight" : "Out of sight";
+                if (!currentTargetVisible) return "Out of sight";
                 var player = Game.Dungeon.Player;
                 if (currentTarget == player.LocationMap) return "You";
                 if (screen.CreatureToView != null) return screen.CreatureToView.SingleDescription;
@@ -193,6 +193,37 @@ namespace RogueBasin
                     case MapTerrain.OpenLock: return "Unlocked door";
                     default: return terrain.ToString().Contains("Wall") ? "Wall" : terrain.ToString();
                 }
+            }
+        }
+
+        public string RvipTargetSummary
+        {
+            get
+            {
+                if (inputState != InputState.Targetting || !currentTargetVisible) return "";
+                var monster = Screen.Instance.CreatureToView;
+                string summary = monster == null ? "" : $"HP {monster.Hitpoints}/{monster.MaxHitpoints}"
+                    + (monster.Charmed ? " · Charmed" : monster.Passive ? " · Passive" : "");
+                if (RvipAimMode == "aim" && !Screen.Instance.SetTargetInRange)
+                    return summary.Length == 0 ? "Out of weapon range" : summary + " · Out of weapon range";
+                return summary;
+            }
+        }
+
+        public string RvipTargetDetails
+        {
+            get
+            {
+                if (inputState != InputState.Targetting || !currentTargetVisible) return "";
+                var monster = Screen.Instance.CreatureToView;
+                if (monster is Creatures.MaintBot)
+                    return "Maintenance bots start passive and roam the station. They do not pursue you.";
+                if (monster is Creatures.RotatingTurret)
+                    return "Stationary. It rotates in 45° steps even during combat and fires into its field of view. It does not turn to track you.";
+                if (monster == null) return "";
+                if (monster.Charmed) return "This creature is currently charmed.";
+                if (monster.Passive) return "This creature is currently passive.";
+                return monster.CanMove() ? "This creature can move." : "This creature stays in place.";
             }
         }
 

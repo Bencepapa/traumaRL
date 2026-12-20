@@ -102,7 +102,7 @@ function sendKey(code, key, mods) {
 	Atomics.notify(ring, 0);
 }
 function onKey(e) {
-	if ($('touch-settings').open) return;
+	if ($('touch-settings').open || $('target-info').open) return;
 	if ($('read-log').open) {
 		if (!e.repeat && (e.key === 'Enter' || e.key === 'Escape' || e.key === 'x')) {
 			e.preventDefault();
@@ -123,6 +123,11 @@ function onKey(e) {
 		return;
 	}
 	if (!ring || !app.running || e.metaKey) return;
+	if (e.key === '?' && info.aimMode && info.targetDetails) {
+		e.preventDefault();
+		openTargetInfo();
+		return;
+	}
 	if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
 	if (/^(Shift|Control|Alt|Meta)/.test(e.code) || e.key === 'Dead' || /^F(5|11|12)$/.test(e.key)) return;
 	e.preventDefault();
@@ -174,7 +179,10 @@ function draw() {
 	const body = showScene ? scene : $('map');
 	const scale = showScene ? Math.min(1, body.clientWidth / cv.width, body.clientHeight / cv.height) : 1;
 	cv.style.width = cv.width * scale + 'px'; cv.style.height = cv.height * scale + 'px';
-	drawnMap = !info.full && info.mapOrigin ? { origin: info.mapOrigin, w, h, aim: info.aimMode, move: info.atCmd } : null;
+	drawnMap = !info.full && info.mapOrigin ? {
+		origin: info.mapOrigin, w, h, offsetX: info.map[0] - x0, offsetY: info.map[1] - y0,
+		mapWidth: info.map[2], mapHeight: info.map[3], aim: info.aimMode, move: info.atCmd
+	} : null;
 	const g = cv.getContext('2d');
 	g.imageSmoothingEnabled = false;
 	g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
@@ -238,8 +246,7 @@ function setupMessages() {
 }
 
 function setupTouch() {
-	if (!touchLayout) return;
-	setupMessages();
+	if (touchLayout) setupMessages();
 	const canvas = $('map').querySelector('canvas');
 	const pointers = new Map();
 	const tapSlop = 8, zoomThreshold = 1.24;
@@ -251,7 +258,7 @@ function setupTouch() {
 	}
 
 	canvas.addEventListener('pointerdown', event => {
-		if (event.button !== 0 || !drawnMap || info.full || info.menu || ended) return;
+		if (event.button !== 0 || !drawnMap || info.full || info.menu || ended || (!touchLayout && !info.aimMode)) return;
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		canvas.setPointerCapture(event.pointerId);
 		if (pointers.size === 1) tapStart = pointers.get(event.pointerId);
@@ -272,7 +279,7 @@ function setupTouch() {
 		if (!pointers.has(event.pointerId)) return;
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		if (tapStart && Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) > tapSlop) tapStart = null;
-		if (!gesture || pointers.size !== 2 || info.full || info.menu || info.mapOrigin?.[2] !== gesture.level) return;
+		if (!touchLayout || !gesture || pointers.size !== 2 || info.full || info.menu || info.mapOrigin?.[2] !== gesture.level) return;
 
 		const mid = midpoint();
 		const previousZoom = touchZoom;
@@ -307,15 +314,16 @@ function setupTouch() {
 		if (!frame || info.full || info.menu || ended || frame.aim !== info.aimMode
 			|| frame.move !== info.atCmd || (!frame.aim && !frame.move)) return;
 		const rect = canvas.getBoundingClientRect();
-		const col = Math.floor((event.clientX - rect.left) * frame.w / rect.width);
-		const row = Math.floor((event.clientY - rect.top) * frame.h / rect.height);
-		if (col < 0 || row < 0 || col >= frame.w || row >= frame.h) return;
+		const col = Math.floor((event.clientX - rect.left) * frame.w / rect.width) - frame.offsetX;
+		const row = Math.floor((event.clientY - rect.top) * frame.h / rect.height) - frame.offsetY;
+		if (col < 0 || row < 0 || col >= frame.mapWidth || row >= frame.mapHeight) return;
 		const [x, y, level] = frame.origin;
 		sendKey('RvipTap', [frame.aim || 'move', level, x + col, y + row].join(':'), '');
 	}
 	canvas.addEventListener('pointerup', endPointer);
 	canvas.addEventListener('pointercancel', endPointer);
 	canvas.addEventListener('lostpointercapture', endPointer);
+	if (!touchLayout) return;
 	$('touch-look').onclick = () => {
 		if (info.aimMode === 'inspect') sendKey('Escape', 'Escape', '');
 		else sendMapControl('KeyX', 'x');
@@ -343,11 +351,6 @@ function updateTouch(i) {
 		: inspecting ? 'Tap a tile to examine it.' : '';
 	if (tip.textContent !== help) tip.textContent = help;
 	tip.hidden = !help || !!i.full;
-	if (!i.readLog) {
-		const target = $('touch-target');
-		target.hidden = !i.targetName;
-		if (target.textContent !== (i.targetName || '')) target.textContent = i.targetName || '';
-	}
 	$('touch-look').disabled = !atMap && !inspecting && !aiming;
 	$('touch-look').setAttribute('aria-pressed', inspecting);
 	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap && !aiming && !inspecting;
@@ -551,9 +554,28 @@ function updateReadLog(lines) {
 	dialog.showModal();
 }
 function stripKeyboardAimHint(text) {
-	return text.replace(/Find a target\.\s+[fx]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
+	return text.replace(/Move the cursor to examine\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').replace(/Find a target\.\s+[fx]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
+}
+function openTargetInfo() {
+	if (!info.targetDetails) return;
+	$('target-info-title').textContent = info.targetName;
+	$('target-info-summary').textContent = info.targetSummary || '';
+	$('target-info-description').textContent = info.targetDetails;
+	$('target-info').showModal();
+}
+function updateTarget(i) {
+	if (i.readLog) return;
+	const target = $('touch-target');
+	const parent = !touchLayout && wm.mode() === 'single' ? $('map') : $('statb');
+	if (target.parentElement !== parent) parent.prepend(target);
+	target.hidden = !i.targetName;
+	for (const [id, value] of [['target-name', i.targetName], ['target-summary', i.targetSummary]]) {
+		if ($(id).textContent !== (value || '')) $(id).textContent = value || '';
+	}
+	$('target-help').hidden = !i.targetDetails;
 }
 function update(i) {
+	updateTarget(i);
 	updateReadLog(i.readLog);
 	const prompt = i.full ? '' : i.prompt || '';
 	RvipWM.prompt.text(touchLayout ? stripKeyboardAimHint(prompt) : prompt);
@@ -638,6 +660,7 @@ async function makeWM() {
 	wm.apply();
 }
 function bar() {
+	$('target-help').onclick = openTargetInfo;
 	const closeLog = () => sendKey('Enter', 'Enter', '');
 	const log = $('read-log');
 	let logTap = null;
@@ -648,7 +671,7 @@ function bar() {
 		logTap = null;
 		if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) <= 8 && getSelection().isCollapsed) closeLog();
 	};
-	document.querySelectorAll('.win, #read-log, #touch-settings, #help .panel, #overlay .card').forEach(addAsciiFrame);
+	document.querySelectorAll('.win, #read-log, #touch-settings, #target-info, #help .panel, #overlay .card').forEach(addAsciiFrame);
 	$('btn-settings').onclick = openSettings;
 	$('appearance-borders').onchange = e => { L.uiBorders = e.currentTarget.value; applyAppearance(); saveLayout(true); };
 	$('appearance-font').onchange = e => { L.uiFont = e.currentTarget.value; applyAppearance(); saveLayout(true); };

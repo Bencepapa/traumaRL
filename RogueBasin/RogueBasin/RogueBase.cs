@@ -57,6 +57,8 @@ namespace RogueBasin
         /// Used for range checks on currently targetted object
         /// </summary>
         int currentTargetRange = 0;
+        bool currentTargetVisible;
+        bool permissiveExamine;
 
         public RogueBase()
         {
@@ -1228,12 +1230,12 @@ namespace RogueBasin
             if (!wasDirection)
             {
                 //Look for firing
-                if (args.Key == Key.F)
+                if (args.Key == Key.F && targettingAction == TargettingAction.Weapon)
                 {
                     validFire = true;
                 }
 
-                if (args.Key == Key.Escape)
+                if (args.Key == Key.Escape || (args.Key == Key.X && targettingAction == TargettingAction.Examine))
                 {
                     escape = true;
                 }
@@ -1271,7 +1273,7 @@ namespace RogueBasin
             }
         }
 
-        private void SetTargetPosition(Point target)
+        private void SetTargetPosition(Point target, CreatureFOV fov = null)
         {
             var player = Game.Dungeon.Player;
             var map = Game.Dungeon.Levels[player.LocationLevel];
@@ -1279,12 +1281,15 @@ namespace RogueBasin
                 return;
 
             currentTarget = Screen.Instance.Target = target;
-            var fov = Game.Dungeon.CalculateCreatureFOV(player);
-            bool visible = currentTargetRange == -1
-                ? fov.CheckTileFOV(target.x, target.y)
-                : Utility.TestRangeFOVForWeapon(player, target, currentTargetRange, fov);
-            Screen.Instance.SetTargetInRange = visible;
-            if (visible) SetViewPanelToTargetAtSquare(target);
+            if (fov == null)
+                fov = targettingAction == TargettingAction.Examine && permissiveExamine
+                    ? CreatureFOV.PermissiveFOV()
+                    : Game.Dungeon.CalculateCreatureFOV(player);
+
+            currentTargetVisible = fov.CheckTileFOV(target.x, target.y);
+            Screen.Instance.SetTargetInRange = currentTargetVisible &&
+                (currentTargetRange == -1 || Utility.TestRange(player.LocationMap, target, currentTargetRange));
+            if (currentTargetVisible) SetViewPanelToTargetAtSquare(target);
             else ResetViewPanel();
             Screen.Instance.NeedsUpdate = true;
         }
@@ -2089,30 +2094,9 @@ namespace RogueBasin
         private bool Examine(bool permissive)
         {
             targettingAction = TargettingAction.Examine;
-            CreatureFOV currentFOV;
-            
-            if(permissive)
-                currentFOV = CreatureFOV.PermissiveFOV();
-            else
-                currentFOV = Game.Dungeon.CalculateCreatureFOV(Game.Dungeon.Player);
-
-            Point target = new Point();
-            bool targettingSuccess = true;
-
-            Monster oldTargetCreature = Screen.Instance.CreatureToView;
-            Item oldTargetItem = Screen.Instance.ItemToView;
-            Feature oldFeature = Screen.Instance.FeatureToView;
-
-            targettingSuccess = true;
-            TargetAttack(TargettingType.Line, 0, 'x', currentFOV);
-
-            if (!targettingSuccess)
-            {
-                Screen.Instance.CreatureToView = oldTargetCreature;
-                Screen.Instance.ItemToView = oldTargetItem;
-                Screen.Instance.FeatureToView = oldFeature;
-            }
-
+            permissiveExamine = permissive;
+            var fov = permissive ? CreatureFOV.PermissiveFOV() : Game.Dungeon.CalculateCreatureFOV(Game.Dungeon.Player);
+            TargetAttack(TargettingType.Line, 0, 'x', fov);
             return false;
         }
 
@@ -2474,23 +2458,12 @@ namespace RogueBasin
             Screen.Instance.TargetRange = range;
             Screen.Instance.TargetPermissiveAngle = spreadAngle;
 
-            if ((range == -1 && currentFOV.CheckTileFOV(start.x, start.y))
-                || Utility.TestRangeFOVForWeapon(Game.Dungeon.Player, start, range, currentFOV))
-            {
-                Screen.Instance.SetTargetInRange = true;
-                SquareContents sqC = SetViewPanelToTargetAtSquare(start);
-            }
-            else
-            {
-                Screen.Instance.SetTargetInRange = false;
-                ResetViewPanel();
-            }
-
-            Game.MessageQueue.AddMessage("Find a target. " + confirmChar + " to confirm. ESC to exit.");
-
             inputState = InputState.Targetting;
-            currentTarget = start;
             currentTargetRange = range;
+            SetTargetPosition(start, currentFOV);
+            Game.MessageQueue.AddMessage(confirmChar == 'x'
+                ? "Move the cursor to examine. ESC to exit."
+                : "Find a target. " + confirmChar + " to confirm. ESC to exit.");
         }
 
         private static SquareContents SetViewPanelToTargetAtSquare(Point start)

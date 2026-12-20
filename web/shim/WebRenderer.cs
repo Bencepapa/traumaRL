@@ -134,6 +134,8 @@ namespace RogueBasin{
 					sb.Append(",\"aimMode\":").Append(Json(Game.Base.RvipAimMode));
 					sb.Append(",\"canAim\":").Append(Game.Dungeon?.Player?.GetEquippedWeapon()?.HasFireAction() == true ? 1 : 0);
 					sb.Append(",\"targetName\":").Append(Json(Game.Base.RvipTargetName));
+					sb.Append(",\"targetSummary\":").Append(Json(Game.Base.RvipTargetSummary));
+					sb.Append(",\"targetDetails\":").Append(Json(Game.Base.RvipTargetDetails));
 				}
 				sb.Append(",\"unsaved\":").Append(RvipSave.Unsaved ? 1 : 0);
 				string inv = "[]"; try{ inv = Game.Base.RvipInventoryJson(); } catch(Exception){ }

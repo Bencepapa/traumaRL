@@ -24,7 +24,13 @@ namespace RogueBasin.Features
 
         public override System.Drawing.Color RepresentationColor()
         {
-            return representationColour;
+            if ((representationColour.ToArgb() & 0xFFFFFF) != 0)
+                return representationColour;
+
+            // Browser saves can lose the stored color. The sprite still identifies its original palette entry.
+            var decoration = DecorationFeatureDetails.decorationFeatures.Values
+                .FirstOrDefault(entry => entry.representation == representation);
+            return decoration?.colour ?? representationColour;
         }
 
         public override string Description
