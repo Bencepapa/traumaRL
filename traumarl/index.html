@@ -116,6 +116,7 @@
 	.touch-status-row img { width: 10px; height: 10px; max-width: 1em; }
 	.touch-layout .equipment-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 	.touch-layout .equipment-slot { min-width: 0; }
+	.touch-status-row[role="button"] { cursor: help; }
 	.touch-meter-label { display: block; color: var(--dim); }
 	#touch-target:not([hidden]) {
 		display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; padding: 6px;
@@ -137,7 +138,7 @@
 	.equipment-slot { min-height: 44px; padding: 4px; display: grid; place-items: center; }
 	#stat .equipment-slot img { width: 32px; height: 32px; max-width: none; image-rendering: pixelated; }
 	.equipment-slot[aria-pressed="true"] { border-color: var(--accent); background: #312918; }
-	.equipment-slot:disabled { opacity: .7; cursor: default; }
+	.equipment-slot:is(:disabled, [aria-disabled="true"]) { opacity: .7; cursor: default; }
 	.touch-layout #touch-bar {
 		display: flex; position: absolute; inset: auto 0 0; height: var(--touch-actions);
 		align-items: stretch; gap: 4px; padding: 2px 4px; background: var(--panel);
@@ -223,7 +224,7 @@
 
 <div id="game" hidden>
 	<div class="win" id="t-map"><div class="t"><span class="name">Map</span></div><div class="body" id="map"><canvas></canvas><div id="touch-tip" role="status" hidden></div></div></div>
-	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-target" hidden><div aria-live="polite"><div id="target-name"></div><div id="target-summary"></div></div><button id="target-help" type="button" aria-label="About selected creature" title="About selected creature (?)" hidden>?</button></div><div id="stat"></div></div></div>
+	<div class="win" id="t-status"><div class="t"><span class="name">Status</span></div><div class="body" id="statb"><div id="touch-target" hidden><div aria-live="polite"><div id="target-name"></div><div id="target-summary"></div></div><button id="target-help" type="button" aria-label="About selection" title="About selection (?)" hidden>?</button></div><div id="stat"></div></div></div>
 	<div class="win" id="t-msg"><div class="t"><span class="name">Messages</span></div><div class="body" id="msgb"><div id="log" aria-label="Messages"></div></div></div>
 	<div class="win" id="t-inv"><div class="t"><span class="name">Inventory</span></div><div class="body wm-list" id="inv"></div></div>
 	<div id="menu" hidden></div>
@@ -285,7 +286,7 @@
 <script src="../rvip-wm.js"></script>
 <script src="../rvip-app.js"></script>
 <script src="../rvip-sound.js"></script>
-<script src="trauma.js?v=32f55c1"></script>
+<script src="trauma.js?v=41fcbe8"></script>
 </body>
 </html>
 

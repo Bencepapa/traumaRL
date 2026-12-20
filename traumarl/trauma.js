@@ -190,6 +190,20 @@ function draw() {
 		const o = (x0 + x + (y0 + y) * C) * S, n = scr[o];
 		for (let l = 0; l < n; l++) { const p = o + 1 + l * 3; g.drawImage(sprite(scr[p], scr[p + 1], scr[p + 2]), x * cell, y * cell, cell, cell); }
 	}
+	if (touchLayout && drawnMap && info.route?.length && !info.aimMode) {
+		const [ox, oy] = info.mapOrigin;
+		info.route.forEach(([x, y], i) => {
+			const col = x - ox, row = y - oy;
+			if (col < 0 || row < 0 || col >= w || row >= h) return;
+			const end = i === info.route.length - 1;
+			g.fillStyle = end ? '#379aff8a' : '#327ae869';
+			g.fillRect(col * cell + 1, row * cell + 1, cell - 2, cell - 2);
+			if (end) {
+				g.strokeStyle = '#90cbff';
+				g.strokeRect(col * cell + 1.5, row * cell + 1.5, cell - 3, cell - 3);
+			}
+		});
+	}
 	const nativeScene = showScene && L.uiFont !== 'classic';
 	g.font = Math.round(cell * (nativeScene ? 14 : 18) / SPR) + (nativeScene ? 'px monospace' : 'px alexis, monospace');
 	g.textBaseline = 'top';
@@ -251,6 +265,18 @@ function setupTouch() {
 	const pointers = new Map();
 	const tapSlop = 8, zoomThreshold = 1.24;
 	let gesture = null, hadSecondPointer = false, tapStart = null;
+	let dragOrigin = null, dragKey = 0, dragTimer;
+	const stopDrag = () => { clearTimeout(dragTimer); dragTimer = null; dragKey = 0; };
+	const canDrag = () => touchLayout && info.atCmd && !info.full && !info.menu && !ended && !$('target-info').open;
+
+	function stepDrag() {
+		if (!canDrag() || pointers.size !== 1 || hadSecondPointer || !dragKey) {
+			stopDrag();
+			return;
+		}
+		sendKey('Numpad' + dragKey, String(dragKey), '');
+		dragTimer = setTimeout(stepDrag, 170);
+	}
 
 	function midpoint() {
 		const [a, b] = pointers.values();
@@ -261,9 +287,10 @@ function setupTouch() {
 		if (event.button !== 0 || !drawnMap || info.full || info.menu || ended || (!touchLayout && !info.aimMode)) return;
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		canvas.setPointerCapture(event.pointerId);
-		if (pointers.size === 1) tapStart = pointers.get(event.pointerId);
+		if (pointers.size === 1) tapStart = dragOrigin = pointers.get(event.pointerId);
 		if (pointers.size !== 2) return;
 		hadSecondPointer = true;
+		stopDrag();
 
 		const mid = midpoint(), rect = canvas.getBoundingClientRect();
 		const [x, y, level] = drawnMap.origin;
@@ -279,6 +306,18 @@ function setupTouch() {
 		if (!pointers.has(event.pointerId)) return;
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		if (tapStart && Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) > tapSlop) tapStart = null;
+		if (pointers.size === 1 && !hadSecondPointer && dragOrigin && canDrag()) {
+			const dx = event.clientX - dragOrigin.x, dy = event.clientY - dragOrigin.y;
+			if (Math.hypot(dx, dy) >= 14) {
+				const octant = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+				dragKey = [6, 3, 2, 1, 4, 7, 8, 9][octant];
+				tapStart = null;
+				if (!dragTimer) {
+					sendKey('Numpad' + dragKey, String(dragKey), '');
+					dragTimer = setTimeout(stepDrag, 350);
+				}
+			} else if (dragTimer) stopDrag();
+		}
 		if (!touchLayout || !gesture || pointers.size !== 2 || info.full || info.menu || info.mapOrigin?.[2] !== gesture.level) return;
 
 		const mid = midpoint();
@@ -308,7 +347,7 @@ function setupTouch() {
 		const isTap = event.type === 'pointerup' && !hadSecondPointer && tapStart
 			&& Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) <= tapSlop;
 		if (pointers.size < 2) gesture = null;
-		if (!pointers.size) { tapStart = null; hadSecondPointer = false; }
+		if (!pointers.size) { tapStart = dragOrigin = null; hadSecondPointer = false; stopDrag(); }
 		if (!isTap) return;
 		const frame = drawnMap;
 		if (!frame || info.full || info.menu || ended || frame.aim !== info.aimMode
@@ -348,7 +387,9 @@ function updateTouch(i) {
 	const inspecting = i.aimMode === 'inspect', aiming = i.aimMode === 'aim';
 	const tip = $('touch-tip');
 	const help = aiming ? 'Tap a target to select it. Tap it again or press Fire to shoot.'
-		: inspecting ? 'Tap a tile to examine it.' : '';
+		: inspecting ? 'Tap a tile to examine it.'
+		: i.followingRoute ? 'Tap anywhere to stop.'
+		: i.route?.length ? 'Tap the destination again to follow the blue route.' : '';
 	if (tip.textContent !== help) tip.textContent = help;
 	tip.hidden = !help || !!i.full;
 	$('touch-look').disabled = !atMap && !inspecting && !aiming;
@@ -379,11 +420,45 @@ function updateEquipmentSlots(i) {
 		const active = / \((?:in hand|on)\)$/.test(label || '');
 		const unavailable = !label || label.endsWith(' (disabled)');
 		const name = label?.replace(/ \((?:in hand|on|disabled)\)$/, '');
-		button.disabled = !canUse || unavailable;
+		button.disabled = /^[1-9]$/.test(key) && (!canUse || unavailable);
+		button.setAttribute('aria-disabled', !canUse || unavailable);
 		button.title = name ? name + ' (' + key + ')' + (unavailable ? ' — unavailable' : '') : 'Weapon slot ' + key + ' (unavailable)';
 		button.setAttribute('aria-label', name || 'Unavailable weapon slot ' + key);
 		button.setAttribute('aria-pressed', active);
 	}
+}
+const meterHelp = {
+	'HP:': ['Health', 'Damage that gets past the shield reduces health. At zero HP, the run ends.'],
+	'SD:': ['Shield', 'The shield absorbs damage before health. It recharges when it is active and you are not taking shield damage.'],
+	'EN:': ['Energy', 'Active wetware uses energy each turn. At zero energy it switches off. Energy recovers after a short recharge delay.'],
+	'Am:': ['Ammo', 'Shots use ammunition. For consumable equipment this meter shows how many uses you have left.']
+};
+const wetwareHelp = {
+	a: 'Improves your accuracy.',
+	s: 'Enhances your shield.',
+	d: 'Makes you harder to detect.',
+	z: 'Boosts your speed.',
+	c: 'Provides biological protection.'
+};
+function addWetwareHelp(button, key) {
+	let timer, origin, opened = false;
+	const cancel = () => { clearTimeout(timer); origin = null; };
+	button.addEventListener('pointerdown', e => {
+		opened = false;
+		origin = [e.clientX, e.clientY];
+		timer = setTimeout(() => {
+			opened = true;
+			showInfo(button.getAttribute('aria-label'), 'Wetware', wetwareHelp[key] + ' Uses energy while active.');
+		}, 550);
+	});
+	button.addEventListener('pointermove', e => {
+		if (origin && Math.hypot(e.clientX - origin[0], e.clientY - origin[1]) > 8) cancel();
+	});
+	for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, cancel);
+	button.addEventListener('contextmenu', e => e.preventDefault());
+	button.addEventListener('click', e => {
+		if (opened) { opened = false; e.stopImmediatePropagation(); }
+	}, true);
 }
 function makeEquipmentGroup(slots, weapon) {
 	const group = document.createElement('div');
@@ -394,8 +469,9 @@ function makeEquipmentGroup(slots, weapon) {
 		button.className = 'equipment-slot ' + (weapon ? 'weapon-slot' : 'wetware-slot');
 		button.dataset.equipmentKey = key;
 		button.append(icon(spriteId, color));
+		if (!weapon) addWetwareHelp(button, key);
 		button.onclick = () => {
-			if ((!info.atCmd && !info.aimMode) || info.full || info.menu) return;
+			if (button.getAttribute('aria-disabled') === 'true' || (!info.atCmd && !info.aimMode) || info.full || info.menu) return;
 			if (!weapon) sendMapControl('Key' + key.toUpperCase(), key);
 			else if (info.aimMode === 'aim') {
 				if (button.getAttribute('aria-pressed') === 'true') sendKey('RvipAim', '', '');
@@ -445,6 +521,21 @@ function status(rows) {
 		const row = touchLayout ? document.createElement('div') : pre;
 		if (touchLayout) row.className = 'touch-status-row';
 		else if (i) pre.append('\n');
+		const hint = segs.find(([text]) => typeof text === 'string' && meterHelp[text.trim()]);
+		if (touchLayout && hint) {
+			const [title, description] = meterHelp[hint[0].trim()];
+			row.tabIndex = 0;
+			row.setAttribute('role', 'button');
+			row.setAttribute('aria-label', 'About ' + title);
+			row.onclick = () => showInfo(title, '', description);
+			row.onkeydown = e => {
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.preventDefault();
+					e.stopPropagation();
+					row.onclick();
+				}
+			};
+		}
 		for (const [v, rgb] of segs) {
 			if (typeof v === 'number') row.append(icon(v, rgb));
 			else {
@@ -556,12 +647,16 @@ function updateReadLog(lines) {
 function stripKeyboardAimHint(text) {
 	return text.replace(/Move the cursor to examine\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').replace(/Find a target\.\s+[fx]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
 }
-function openTargetInfo() {
-	if (!info.targetDetails) return;
-	$('target-info-title').textContent = info.targetName;
-	$('target-info-summary').textContent = info.targetSummary || '';
-	$('target-info-description').textContent = info.targetDetails;
+function showInfo(title, summary, description) {
+	if (info.followingRoute) sendKey('Escape', 'Escape', '');
+	$('target-info-title').textContent = title;
+	$('target-info-summary').textContent = summary;
+	$('target-info-summary').hidden = !summary;
+	$('target-info-description').textContent = description;
 	$('target-info').showModal();
+}
+function openTargetInfo() {
+	if (info.targetDetails) showInfo(info.targetName, info.targetSummary || '', info.targetDetails);
 }
 function updateTarget(i) {
 	if (i.readLog) return;
