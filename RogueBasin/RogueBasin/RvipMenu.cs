@@ -233,6 +233,17 @@ namespace RogueBasin
             }
         }
 
+        public string RvipAimLabel
+        {
+            get
+            {
+                if (RvipAimMode == "aim")
+                    return targettingAction == TargettingAction.Weapon ? "Fire" : "Throw";
+                var item = Game.Dungeon?.Player?.GetEquippedWeapon();
+                return item?.HasFireAction() == true ? "Fire" : item?.HasThrowAction() == true ? "Throw" : "";
+            }
+        }
+
         private bool RvipEquipWhileAiming(int slot)
         {
             if (RvipAimMode != "aim" || !ItemMapping.WeaponMapping.TryGetValue(slot, out var type)) return true;
@@ -242,8 +253,11 @@ namespace RogueBasin
             if (!player.IsInventoryTypeAvailable(type)) return true;
 
             player.EquipInventoryItemType(type);
-            if (player.GetEquippedWeapon()?.HasFireAction() == true)
+            var equipped = player.GetEquippedWeapon();
+            if (equipped?.HasFireAction() == true)
                 TargetWeapon(currentTarget);
+            else if (equipped?.HasThrowAction() == true)
+                ThrowWeaponOrUtility(true, currentTarget);
             else
                 TargettingKeyboardEvent(RvipKey(Key.Escape, ""));
             Screen.Instance.NeedsUpdate = true;
@@ -258,7 +272,7 @@ namespace RogueBasin
                 return RvipEquipWhileAiming(slot);
             if (args.KeyboardCharacter == "map:aim")
             {
-                if ((!RvipAtCmd && RvipAimMode != "aim") || Game.Dungeon.Player.GetEquippedWeapon()?.HasFireAction() != true)
+                if ((!RvipAtCmd && RvipAimMode != "aim") || RvipAimLabel.Length == 0)
                     return true;
                 args = new KeyboardEventArgs(Key.F, ModifierKeys.None, "f", false);
                 return false;
@@ -280,7 +294,8 @@ namespace RogueBasin
                 if (RvipAimMode == "aim" && target == currentTarget && Screen.Instance.SetTargetInRange)
                 {
                     var monster = Game.Dungeon.MapSquareContents(level, target).monster;
-                    if (monster != null && monster.Alive && !monster.Charmed)
+                    if ((RvipAimLabel == "Throw" && target != player.LocationMap)
+                        || (monster != null && monster.Alive && !monster.Charmed))
                     {
                         args = RvipKey(Key.F, "f");
                         return false;

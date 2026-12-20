@@ -105,7 +105,7 @@
 	.touch-layout #t-msg.messages-expanded { inset: 0 !important; height: auto !important; z-index: 9; }
 	.touch-layout #msgb { cursor: pointer; }
 	#touch-tip { display: none; }
-	.touch-layout #touch-tip:not([hidden]) {
+	#touch-tip:not([hidden]) {
 		display: block; position: absolute; z-index: 3; inset: auto 5px 5px; pointer-events: none;
 		padding: 4px 6px; background: #10141ce8; color: #a7ceff; font: 12px/1.35 system-ui, sans-serif;
 	}
@@ -163,7 +163,6 @@
 	#read-log header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 	#read-log h2 { margin: 0; font-size: 16px; }
 	#read-log h2 { color: khaki; }
-	#read-log-hint { color: var(--dim); font-size: 12px; }
 	#read-log-lines { color: mediumseagreen; }
 	#read-log-lines :is(h3, p) { margin: 0 0 .75em; }
 	#read-log-lines :last-child { margin-bottom: 0; }
@@ -263,8 +262,8 @@
 	</form>
 </dialog>
 
-<dialog id="read-log" aria-labelledby="read-log-title" aria-describedby="read-log-hint">
-	<header><h2 id="read-log-title">Logs</h2><span id="read-log-hint">Tap or press Enter to close</span></header>
+<dialog id="read-log" aria-labelledby="read-log-title" aria-description="Press Enter or Escape to close">
+	<header><h2 id="read-log-title">Logs</h2></header>
 	<div id="read-log-lines" tabindex="0" autofocus></div>
 </dialog>
 

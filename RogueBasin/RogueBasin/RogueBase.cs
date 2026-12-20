@@ -31,7 +31,7 @@ namespace RogueBasin
 
         enum TargettingAction
         {
-            Weapon, Examine
+            Weapon, Examine, ThrowWeapon, ThrowUtility
         }
 
         /// <summary>
@@ -1220,55 +1220,30 @@ namespace RogueBasin
 
         private void TargettingKeyboardEvent(KeyboardEventArgs args)
         {
-            Point direction = new Point(9, 9);
-            KeyModifier mod = KeyModifier.Arrow;
-            bool wasDirection = GetDirectionFromKeypress(args, out direction, out mod);
-            bool validFire = false;
-            bool escape = false;
-
-            if (!wasDirection)
-            {
-                //Look for firing
-                if (args.Key == Key.F && targettingAction == TargettingAction.Weapon)
-                {
-                    validFire = true;
-                }
-
-                if (args.Key == Key.Escape || (args.Key == Key.X && targettingAction == TargettingAction.Examine))
-                {
-                    escape = true;
-                }
-            }
-
-            //If direction, update the location and redraw
-
-            if (wasDirection)
+            if (GetDirectionFromKeypress(args, out Point direction, out KeyModifier _))
             {
                 SetTargetPosition(currentTarget + direction);
                 return;
             }
 
-            //Fire or Escape
+            bool confirm = args.Key == Key.F && targettingAction != TargettingAction.Examine
+                || args.Key == Key.T && targettingAction == TargettingAction.ThrowUtility;
+            bool cancel = args.Key == Key.Escape || args.Key == Key.X && targettingAction == TargettingAction.Examine;
+            if (!confirm && !cancel) return;
 
-            if (validFire == true || escape == true)
+            inputState = InputState.MapMovement;
+            Screen.Instance.TargettingModeOff();
+            if (!confirm) return;
+
+            switch (targettingAction)
             {
-                //Turn targetting mode off
-                inputState = InputState.MapMovement;
-
-                Screen.Instance.TargettingModeOff();
-
-                //Complete actions
-                if (validFire)
-                {
-                    switch (targettingAction)
-                    {
-                        case TargettingAction.Weapon:
-
-                            //Time advances only on success
-                            waitingForTurnTick = FireTargettedWeapon(currentTarget);
-                            break;
-                    }
-                }
+                case TargettingAction.Weapon:
+                    waitingForTurnTick = FireTargettedWeapon(currentTarget);
+                    break;
+                case TargettingAction.ThrowWeapon:
+                case TargettingAction.ThrowUtility:
+                    waitingForTurnTick = ThrowAtTarget(currentTarget, targettingAction == TargettingAction.ThrowWeapon);
+                    break;
             }
         }
 
@@ -1970,59 +1945,36 @@ namespace RogueBasin
             return ThrowWeaponOrUtility(false);
         }
 
-        private bool ThrowWeaponOrUtility(bool isWeapon) {
-
-            Dungeon dungeon = Game.Dungeon;
-            Player player = Game.Dungeon.Player;
-
-            //Check we have a throwable item
-
-            IEquippableItem toThrow = null;
-            Item toThrowItem = null;
-
-            char confirmChar = 'f';
-            if (isWeapon)
-            {
-                toThrow = player.GetEquippedWeapon();
-                toThrowItem = player.GetEquippedWeaponAsItem();
-            }
-            else
-            {
-                toThrow = player.GetEquippedUtility();
-                toThrowItem = player.GetEquippedUtilityAsItem();
-                confirmChar = 'T';
-            }
-
-            if (toThrow == null || !toThrow.HasThrowAction())
+        private bool ThrowWeaponOrUtility(bool isWeapon, Point preferredTarget = null)
+        {
+            var player = Game.Dungeon.Player;
+            var item = isWeapon ? player.GetEquippedWeapon() : player.GetEquippedUtility();
+            if (item?.HasThrowAction() != true)
             {
                 Game.MessageQueue.AddMessage("Need an item that can be thrown.");
                 return false;
             }
 
-            Point target = new Point();
-            bool targettingSuccess = true;
+            targettingAction = isWeapon ? TargettingAction.ThrowWeapon : TargettingAction.ThrowUtility;
+            var fov = Game.Dungeon.CalculateCreatureFOV(player);
+            char confirm = isWeapon ? 'f' : 'T';
+            if (preferredTarget == null) TargetAttack(item.RangeThrow(), item.TargetTypeThrow(), 0, confirm, fov);
+            else GetTargetFromPlayer(preferredTarget, item.TargetTypeThrow(), item.RangeThrow(), 0, confirm, fov);
+            return false;
+        }
 
-            //Find spell range
-            int range = toThrow.RangeThrow();
-            TargettingType targetType = toThrow.TargetTypeThrow();
-            double angle = 0.0; //no shotgun angle for line targets
+        private bool ThrowAtTarget(Point target, bool isWeapon)
+        {
+            var dungeon = Game.Dungeon;
+            var player = dungeon.Player;
+            var toThrowItem = isWeapon ? player.GetEquippedWeaponAsItem() : player.GetEquippedUtilityAsItem();
+            var toThrow = toThrowItem as IEquippableItem;
+            if (toThrow?.HasThrowAction() != true) return false;
 
-            //Calculate FOV
-            CreatureFOV currentFOV = Game.Dungeon.CalculateCreatureFOV(Game.Dungeon.Player);
-
-            targettingSuccess = true;
-            TargetAttack(range, targetType, angle, confirmChar, currentFOV);
-
-            //User exited
-            if (!targettingSuccess)
-                return false;
-
-            //Check we are in range of target (not done above)
-            if (!Utility.TestRangeFOVForWeapon(Game.Dungeon.Player, target, range, currentFOV))
+            var fov = dungeon.CalculateCreatureFOV(player);
+            if (!Utility.TestRangeFOVForWeapon(player, target, toThrow.RangeThrow(), fov))
             {
                 Game.MessageQueue.AddMessage("Out of range!");
-                LogFile.Log.LogEntryDebug("Out of range for " + toThrowItem.SingleItemDescription, LogDebugLevel.Medium);
-
                 return false;
             }
 

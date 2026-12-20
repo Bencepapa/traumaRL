@@ -133,7 +133,9 @@ namespace RogueBasin{
 					var origin = scr.RvipMapOrigin;
 					sb.Append(",\"mapOrigin\":[").Append(origin.x).Append(',').Append(origin.y).Append(',').Append(scr.LevelToDisplay).Append(']');
 					sb.Append(",\"aimMode\":").Append(Json(Game.Base.RvipAimMode));
-					sb.Append(",\"canAim\":").Append(Game.Dungeon?.Player?.GetEquippedWeapon()?.HasFireAction() == true ? 1 : 0);
+					string aimLabel = Game.Base.RvipAimLabel;
+					sb.Append(",\"canAim\":").Append(aimLabel.Length > 0 ? 1 : 0);
+					sb.Append(",\"aimLabel\":").Append(Json(aimLabel));
 					sb.Append(",\"targetName\":").Append(Json(Game.Base.RvipTargetName));
 					sb.Append(",\"targetSummary\":").Append(Json(Game.Base.RvipTargetSummary));
 					sb.Append(",\"targetDetails\":").Append(Json(Game.Base.RvipTargetDetails));
