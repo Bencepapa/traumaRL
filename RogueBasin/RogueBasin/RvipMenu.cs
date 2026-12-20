@@ -182,6 +182,7 @@ namespace RogueBasin
                 if (currentTarget == player.LocationMap) return "You";
                 if (screen.CreatureToView != null) return screen.CreatureToView.SingleDescription;
                 if (screen.ItemToView != null) return screen.ItemToView.SingleItemDescription;
+                if (screen.FeatureToView is Features.StandardDecorativeFeature decoration) return decoration.ExamineName;
                 if (screen.FeatureToView != null) return screen.FeatureToView.Description;
                 var terrain = Game.Dungeon.Levels[player.LocationLevel].mapSquares[currentTarget.x, currentTarget.y].Terrain;
                 switch (terrain)
@@ -202,7 +203,7 @@ namespace RogueBasin
             {
                 if (inputState != InputState.Targetting || !currentTargetVisible) return "";
                 var monster = Screen.Instance.CreatureToView;
-                string summary = monster == null ? "" : $"HP {monster.Hitpoints}/{monster.MaxHitpoints}"
+                string summary = monster == null ? (Screen.Instance.FeatureToView is Features.StandardDecorativeFeature decoration ? decoration.Description : "") : $"HP {monster.Hitpoints}/{monster.MaxHitpoints}"
                     + (monster.Charmed ? " · Charmed" : monster.Passive ? " · Passive" : "");
                 if (RvipAimMode == "aim" && !Screen.Instance.SetTargetInRange)
                     return summary.Length == 0 ? "Out of weapon range" : summary + " · Out of weapon range";
@@ -220,6 +221,10 @@ namespace RogueBasin
                     return "Maintenance bots start passive and roam the station. They do not pursue you.";
                 if (monster is Creatures.RotatingTurret)
                     return "Stationary. It rotates in 45° steps even during combat and fires into its field of view. It does not turn to track you.";
+                if (monster == null && Screen.Instance.FeatureToView is Features.StandardDecorativeFeature decoration)
+                    return decoration.IsBlocking
+                        ? "Hard cover blocks movement. Between you and the enemy it reduces incoming damage more than soft cover."
+                        : "You can walk through soft cover. Between you and the enemy it reduces incoming damage a little. Standing on it does not count.";
                 if (monster == null) return "";
                 if (monster.Charmed) return "This creature is currently charmed.";
                 if (monster.Passive) return "This creature is currently passive.";
@@ -286,7 +291,13 @@ namespace RogueBasin
 
             if (!RvipAtCmd) return true;
             int dx = x - player.LocationMap.x, dy = y - player.LocationMap.y;
-            if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || (dx == 0 && dy == 0)) return true;
+            if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1)
+            {
+                RouteTap(new Point(x, y));
+                return true;
+            }
+            if (route.Count > 0) ClearRoute();
+            if (dx == 0 && dy == 0) return true;
             args = new KeyboardEventArgs(Key.Keypad5 + dx - 3 * dy, ModifierKeys.None, "\0", false);
             return false;
         }

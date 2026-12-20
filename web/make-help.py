@@ -56,8 +56,9 @@ TIPS = '''<ul>
 <li>Damage hits your shield first; only when it is down do you lose hit points.</li>
 <li>Keys <kbd>1</kbd>–<kbd>9</kbd> equip the items you carry; <kbd>a s d z c</kbd> switch your wetware (the implants in your head).</li>
 <li>Read the logs you find (<kbd>Shift+L</kbd>): they tell the story and where things are. <kbd>Shift+C</kbd> lists the key cards you hold for locked doors.</li>
-<li>Press <kbd>x</kbd> or tap the magnifier to examine the map. Move the cursor or tap a tile to see what is there. The <kbd>?</kbd> button beside a selected creature opens a short description in Examine and Fire modes.</li>
-<li><kbd>e</kbd> stops when something comes into view: that is your cue to fight or back off.</li>
+<li>Press <kbd>x</kbd> or tap the magnifier to examine the map. Move the cursor or tap a tile to see what is there. The <kbd>?</kbd> button beside a creature or piece of cover opens a short description in Examine and Fire modes.</li>
+<li><kbd>e</kbd> (Menu &rarr; Auto-explore) walks toward unexplored areas or known items on the current floor. It stops for visible creatures, newly spotted items, messages, or any input.</li>
+<li>On touchscreens, tap a known distant tile to preview the blue route, then tap it again to walk there. A visible enemy interrupts the walk. Drag to step in one of eight directions and hold to keep stepping.</li>
 </ul>'''
 
 WEB = '''<ul>

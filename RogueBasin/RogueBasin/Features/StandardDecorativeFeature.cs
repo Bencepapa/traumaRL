@@ -33,6 +33,30 @@ namespace RogueBasin.Features
             return decoration?.colour ?? representationColour;
         }
 
+        public string ExamineName
+        {
+            get
+            {
+                foreach (var entry in DecorationFeatureDetails.decorationFeatures)
+                {
+                    if (entry.Value.representation != representation) continue;
+                    var name = entry.Key.ToString().TrimEnd('1', '2', '3', '4', '5', '6', '7', '8', '9');
+                    switch (name)
+                    {
+                        case "CoffeePC": return "Coffee machine";
+                        case "DesktopPC": case "SquarePC": return "Computer terminal";
+                        case "HumanCorpse": return "Human corpse";
+                        case "CorpseinGoo": return "Corpse in sludge";
+                        case "Filing": return "Filing cabinet";
+                        case "MachinePart": return "Machine part";
+                        case "WheelChair": return "Wheelchair";
+                    }
+                    return System.Text.RegularExpressions.Regex.Replace(name, "([a-z])([A-Z])", "$1 $2");
+                }
+                return "Decoration";
+            }
+        }
+
         public override string Description
         {
             get

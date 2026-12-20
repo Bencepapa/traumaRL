@@ -9,9 +9,14 @@ namespace RogueBasin
 {
     public partial class RogueBase
     {
-        enum AutoMode { None, Explore, ExitUp, ExitDown }
+        enum AutoMode { None, Explore, ExitUp, ExitDown, Route }
         AutoMode autoMode = AutoMode.None;
         bool autoSwallowKeyUp;
+        readonly List<Point> route = new List<Point>();
+        Point routeStart;
+        int routeLevel = -1;
+        public IReadOnlyList<Point> RvipRoute => route;
+        public bool RvipFollowingRoute => autoMode == AutoMode.Route;
         int autoMsgBase, autoLevel, autoMonstersAtStart;
         Point autoLastPos, autoLastStep;
         readonly Dictionary<int, HashSet<Point>> autoVisited = new Dictionary<int, HashSet<Point>>();
@@ -26,11 +31,12 @@ namespace RogueBasin
         {
             if (autoMode != AutoMode.None)
             {
-                autoMode = AutoMode.None;
+                AutoStop(null);
                 autoSwallowKeyUp = args.Down;
                 return true;
             }
             if (!args.Down && autoSwallowKeyUp) { autoSwallowKeyUp = false; return true; }
+            if (route.Count > 0 && args.KeyboardCharacter?.StartsWith("map:move:") != true) ClearRoute();
             return false;
         }
 
@@ -77,8 +83,15 @@ namespace RogueBasin
             return AutoStep();
         }
 
+        void ClearRoute()
+        {
+            route.Clear();
+            Screen.Instance.NeedsUpdate = true;
+        }
+
         void AutoStop(string msg)
         {
+            if (autoMode == AutoMode.Route) ClearRoute();
             autoMode = AutoMode.None;
             if (msg != null) Game.MessageQueue.AddMessage(msg);
             Screen.Instance.NeedsUpdate = true;
@@ -102,7 +115,7 @@ namespace RogueBasin
         void AutoTick()
         {
             if (autoMode == AutoMode.None || waitingForTurnTick) return;
-            if (inputState != InputState.MapMovement || !Game.Dungeon.RunMainLoop) { autoMode = AutoMode.None; return; }
+            if (inputState != InputState.MapMovement || !Game.Dungeon.RunMainLoop) { AutoStop(null); return; }
             if (AutoStep())
             {
                 Game.Dungeon.PlayerHadBonusTurn = true;
@@ -118,6 +131,12 @@ namespace RogueBasin
             if (lvl != autoLevel) { AutoStop(null); return false; }
             if (Game.MessageQueue.AddedCount != autoMsgBase) { AutoStop(null); return false; }
             var mons = AutoVisibleMonsters();
+            if (autoMode == AutoMode.Route)
+            {
+                var enemy = mons.FirstOrDefault(m => !m.Passive && !m.Charmed);
+                if (enemy != null) { AutoStop("In view: " + enemy.SingleDescription + "."); return false; }
+                return RouteStep(d, p, lvl, mons);
+            }
             if (autoMode == AutoMode.Explore ? mons.Count > 0 : mons.Count > autoMonstersAtStart)
             {
                 var m = mons[0];
@@ -151,16 +170,7 @@ namespace RogueBasin
             var itemCells = new HashSet<Point>(d.Items.Where(i => !i.InInventory && i.LocationLevel == lvl
                 && map.mapSquares[i.LocationMap.x, i.LocationMap.y].SeenByPlayer).Select(i => i.LocationMap));
 
-            Func<int, int, bool> known = (x, y) => x >= 0 && y >= 0 && x < map.width && y < map.height && map.mapSquares[x, y].SeenByPlayer;
-            Func<int, int, bool> passable = (x, y) =>
-            {
-                if (!known(x, y)) return false;
-                var t = map.mapSquares[x, y].Terrain;
-                if (t == MapTerrain.ClosedLock) return AutoCanUnlock(d, p, lvl, new Point(x, y));
-                if (!map.mapSquares[x, y].Walkable && t != MapTerrain.ClosedDoor) return false;
-                if (d.FeatureAtSpace(lvl, new Point(x, y)) is UseableFeature) return false; // elevators etc: never auto-step
-                return true;
-            };
+            Func<Point, bool> passable = point => AutoPassable(d, p, lvl, point);
             Func<int, int, bool> isGoal = (x, y) =>
             {
                 var pt = new Point(x, y);
@@ -176,25 +186,11 @@ namespace RogueBasin
                 return false;
             };
 
-            // BFS
-            var prev = new Dictionary<Point, Point>();
-            var q = new Queue<Point>();
             var start = p.LocationMap;
-            prev[start] = start; q.Enqueue(start);
-            Point goal = null;
-            while (q.Count > 0)
-            {
-                var c = q.Dequeue();
-                if (c != start && isGoal(c.x, c.y)) { goal = c; break; }
-                if (autoMode == AutoMode.Explore && c != start && (map.mapSquares[c.x, c.y].Terrain == MapTerrain.ClosedDoor || map.mapSquares[c.x, c.y].Terrain == MapTerrain.ClosedLock)) continue; // explore: expand beyond after opening; elevator walk: plan through doors (bumping opens them)
-                for (int k = 0; k < 8; k++)
-                {
-                    var n = new Point(c.x + adx[k], c.y + ady[k]);
-                    if (prev.ContainsKey(n) || !passable(n.x, n.y)) continue;
-                    prev[n] = c; q.Enqueue(n);
-                }
-            }
-            if (goal == null)
+            var path = FindAutoPath(start, passable, pt => isGoal(pt.x, pt.y),
+                pt => autoMode != AutoMode.Explore || (map.mapSquares[pt.x, pt.y].Terrain != MapTerrain.ClosedDoor
+                    && map.mapSquares[pt.x, pt.y].Terrain != MapTerrain.ClosedLock));
+            if (path.Count == 0)
             {
                 bool locks = false;
                 for (int x = 0; x < map.width && !locks; x++) for (int y = 0; y < map.height; y++)
@@ -204,14 +200,103 @@ namespace RogueBasin
                     : "No known way to the elevator.");
                 return false;
             }
-            var s = goal;
-            while (prev[s] != start) s = prev[s];
-            autoLastPos = start; autoLastStep = s;
-            autoMsgBase = Game.MessageQueue.AddedCount;
-            bool moved = d.PCMove(s.x - start.x, s.y - start.y);
-            return moved;
+            return TakeAutoStep(d, start, path[0]);
         }
-    
+
+        bool TakeAutoStep(Dungeon dungeon, Point start, Point next)
+        {
+            autoLastPos = start;
+            autoLastStep = next;
+            autoMsgBase = Game.MessageQueue.AddedCount;
+            return dungeon.PCMove(next.x - start.x, next.y - start.y);
+        }
+
+        void RouteTap(Point target)
+        {
+            var dungeon = Game.Dungeon;
+            var player = dungeon.Player;
+            int level = player.LocationLevel;
+            var monsters = AutoVisibleMonsters();
+            if (monsters.Any(m => !m.Passive && !m.Charmed))
+            {
+                ClearRoute();
+                Game.MessageQueue.AddMessage("Can't follow a route with an enemy in sight.");
+                return;
+            }
+
+            if (route.Count > 0 && route[route.Count - 1] == target && routeStart == player.LocationMap && routeLevel == level)
+            {
+                autoMode = AutoMode.Route;
+                autoLevel = level;
+                autoLastPos = null;
+                autoMsgBase = Game.MessageQueue.AddedCount;
+                Screen.Instance.NeedsUpdate = true;
+                return;
+            }
+
+            ClearRoute();
+            var occupied = new HashSet<Point>(monsters.Select(m => m.LocationMap));
+            if (!AutoPassable(dungeon, player, level, target) || occupied.Contains(target)) return;
+            route.AddRange(FindAutoPath(player.LocationMap,
+                pt => !occupied.Contains(pt) && AutoPassable(dungeon, player, level, pt), pt => pt == target, pt => true));
+            routeStart = player.LocationMap;
+            routeLevel = level;
+        }
+
+        bool RouteStep(Dungeon dungeon, Player player, int level, List<Monster> monsters)
+        {
+            var start = player.LocationMap;
+            if (route.Count > 0 && route[0] == start) route.RemoveAt(0);
+            if (route.Count == 0) { AutoStop(null); return false; }
+
+            var next = route[0];
+            if (monsters.Any(m => m.LocationMap == next) || !AutoPassable(dungeon, player, level, next)
+                || (autoLastPos == start && dungeon.GetTerrainAtPoint(level, next) != MapTerrain.OpenDoor
+                    && dungeon.GetTerrainAtPoint(level, next) != MapTerrain.OpenLock))
+            {
+                AutoStop(null);
+                return false;
+            }
+            return TakeAutoStep(dungeon, start, next);
+        }
+
+        static bool AutoPassable(Dungeon dungeon, Player player, int level, Point point)
+        {
+            var map = dungeon.Levels[level];
+            if (point.x < 0 || point.y < 0 || point.x >= map.width || point.y >= map.height) return false;
+            var tile = map.mapSquares[point.x, point.y];
+            if (!tile.SeenByPlayer || dungeon.FeatureAtSpace(level, point) is UseableFeature) return false;
+            if (tile.Terrain == MapTerrain.ClosedLock) return AutoCanUnlock(dungeon, player, level, point);
+            return tile.Walkable || tile.Terrain == MapTerrain.ClosedDoor;
+        }
+
+        static List<Point> FindAutoPath(Point start, Func<Point, bool> passable, Func<Point, bool> goal, Func<Point, bool> expand)
+        {
+            var previous = new Dictionary<Point, Point> { [start] = start };
+            var queue = new Queue<Point>();
+            queue.Enqueue(start);
+            while (queue.Count > 0)
+            {
+                var current = queue.Dequeue();
+                if (current != start && goal(current))
+                {
+                    var path = new List<Point>();
+                    for (var point = current; point != start; point = previous[point]) path.Add(point);
+                    path.Reverse();
+                    return path;
+                }
+                if (current != start && !expand(current)) continue;
+                for (int k = 0; k < adx.Length; k++)
+                {
+                    var next = new Point(current.x + adx[k], current.y + ady[k]);
+                    if (previous.ContainsKey(next) || !passable(next)) continue;
+                    previous[next] = current;
+                    queue.Enqueue(next);
+                }
+            }
+            return new List<Point>();
+        }
+
         // A known lock the player holds the key cards for is walked into (bumping opens it).
         static bool AutoCanUnlock(Dungeon d, Player p, int lvl, Point pt)
         {
