@@ -29,13 +29,15 @@ for line in movie('helpkeys')[0].split('\n')[1:]:
     elif line.strip():   # "vi Keys": a second name for Move
         keys[-1] = (keys[-1][0] + ' / ' + line.strip(), keys[-1][1])
 assert len(keys) >= 16, keys
-keys = [(k, d + ' (no effect in the browser)' if k == 'Shift+F' else d) for k, d in keys]
+keys = [('Numpad / vi keys', 'Move') if d == 'Move' else
+        (k, d + ' (no effect in the browser)' if k == 'Shift+F' else d) for k, d in keys]
 assert ('Enter', 'Command menu') in keys and ('i', 'Inventory menu') in keys
 
 intro = ''.join('<p>' + esc(' '.join(l.strip() for l in f.strip().split('\n'))) + '</p>'
                 for f in movie('qe_start') if 'WELCOME' not in f)
 
 KEY_HINTS = [
+    ('Arrow keys', 'Pan the map, or move the cursor while examining or aiming'),
     ('?', "The game's own key help (the same list as below)"),
     ('e', 'Explore automatically until something comes into view'),
     ('Enter', 'Menu of all commands'),
@@ -48,7 +50,7 @@ SAVING = '''<ul>
 <li><strong>Saving is automatic.</strong> The run is stored in this browser (IndexedDB) when you switch tabs or leave the page, if a turn has passed since the last save. Reloading the page continues from there.</li>
 <li>A save takes a few seconds in the browser: the game pauses briefly while it writes.</li>
 <li>When you die, win or quit (<kbd>Shift+Q</kbd>), the save is deleted: one life.</li>
-<li><em>File ▾ → Export save</em> downloads <code>traumarl.sav</code>; <em>Import save</em> loads one; <em>New game</em> deletes the save in this browser.</li>
+<li><em>Menu → Settings → Export save</em> on mobile or <em>File → Export save</em> on desktop downloads <code>traumarl.sav</code>; <em>Import save</em> loads one; <em>New game</em> deletes the save in this browser.</li>
 <li>Private/incognito windows and "clear site data" delete the stored run. Export first if it matters.</li>
 </ul>'''
 
@@ -58,25 +60,30 @@ TIPS = '''<ul>
 <li>Read the logs you find (<kbd>Shift+L</kbd>): they tell the story and where things are. <kbd>Shift+C</kbd> lists the key cards you hold for locked doors.</li>
 <li>Press <kbd>x</kbd> or tap the magnifier to examine the map. Move the cursor or tap a tile to see what is there. The <kbd>?</kbd> button beside a creature or piece of cover opens a short description in Examine and Fire modes.</li>
 <li><kbd>e</kbd> (Menu &rarr; Auto-explore) walks toward unexplored areas or known items on the current floor. It stops for visible creatures, newly spotted items, messages, or any input.</li>
-<li>On touchscreens, tap a known distant tile to preview the blue route, then tap it again to walk there. A visible enemy interrupts the walk. Drag to step in one of eight directions and hold to keep stepping.</li>
 </ul>'''
 
-WEB = '''<ul>
-<li><strong>Windows:</strong> Map, Status, Messages and Inventory are separate windows. Drag title bars to rearrange, drag the gaps to resize, hover a title for text size (A−/A+ on the map changes the tile size). <em>One window</em> shows the original screen.</li>
-<li>The command menu (<kbd>Enter</kbd>) and the inventory menu (<kbd>i</kbd>) are additions of this web version; click an entry or press its key.</li>
-<li>Story screens and the key help wait for a key; the message history is also in the Messages window.</li>
-<li>Sound effects are off by default; switch them on in <em>Audio ▾</em>. The sounds are made for this version (the game has none of its own).</li>
-<li>Browsers keep some shortcuts (<kbd>Ctrl+W</kbd>, <kbd>F5</kbd>…) for themselves.</li>
-<li>The game runs in a Web Worker; the first visit installs a small service worker so it can (it reloads once).</li>
+TOUCH = '''<ul>
+<li><strong>Move.</strong> Tap a neighboring tile for one step. Drag in any of eight directions and hold to keep stepping. Drag with two fingers to pan the map, or pinch to zoom from 1× to 4×.</li>
+<li><strong>Follow a route.</strong> Tap a known distant tile to preview the blue route. Tap the destination again to walk. The walk stops when an enemy comes into view or you tap again.</li>
+<li><strong>Fight and examine.</strong> Tap a weapon icon to equip it. For a gun, tap its icon again or press <em>Fire</em> to aim. Tap a different enemy to select it. Press <em>Fire</em> or tap the equipped gun or selected enemy to shoot. Tap the magnifier, then a tile, to examine it.</li>
+<li><strong>Get help in place.</strong> Tap an HP, shield, energy, or ammo row for an explanation. Tap wetware to toggle it, or hold its icon to learn what it does. The <kbd>?</kbd> beside a selected creature or piece of cover opens more information.</li>
+<li><strong>Read messages and logs.</strong> Tap the message strip to expand or collapse it. Read collected logs under <em>Menu → Read logs</em>. Tap the log to dismiss it.</li>
+<li><strong>Settings.</strong> Open <em>Menu → Settings</em> for sound, save import and export, and independent choices for the readable or original font and thin gray or ASCII borders.</li>
 </ul>'''
+
+WEB = '''<h3>Desktop layout</h3><ul>
+<li>Map, Status, Messages and Inventory have separate windows. Drag their title bars to rearrange them, drag the gaps to resize them, or choose <em>One window</em> for the classic layout.</li>
+<li>Use <em>Settings</em> for fonts and borders. Sound effects are off by default and can also be enabled from the <em>Audio</em> menu.</li>
+</ul>
+<h3>Loading</h3><p>The first visit may reload once while the browser sets up the game.</p>'''
 
 CREDITS = '''<ul>
 <li><strong>TraumaRL</strong> by flend (Tom Ford), written for the 7DRL Challenge 2014 on his RogueBasin/DDRogue code base; tile art by ShroomArts. Source code under the GNU GPL v3; the graphics are proprietary (see the README).</li>
 </ul>'''
 
 VERSION = (f'<ul><li>Based on <a href="https://github.com/flend/roguelike/tree/traumarl">flend/roguelike</a>, branch <code>traumarl</code> @ <code>{BASE}</code>.</li>'
-           '<li>Our changes (web backend replacing SDL/libtcod, command and inventory menus, window layout, save and resume, '
-           'sound effects): <a href="https://github.com/memmaker/traumaRL">memmaker/traumaRL</a>.</li>'
+           '<li>WebAssembly port, browser saves and generated sound effects by <a href="https://github.com/roguelikes/traumaRL">roguelikes/traumaRL</a>.</li>'
+           '<li>Touch controls, combat, route preview and contextual help in <a href="https://github.com/Bencepapa/traumaRL">Bencepapa/traumaRL</a>.</li>'
            '<li>Built with .NET (browser-wasm).</li></ul>')
 
 
@@ -88,11 +95,12 @@ def section(a, t, body):
     return f'<h2 id="h-{a}">{esc(t)}</h2>{body}'
 
 
-toc = [('about', 'About the game'), ('keys', 'Keyboard controls'), ('saving', 'Saving your game'), ('tips', 'Tips'),
+toc = [('touch', 'Touch controls'), ('about', 'About the game'), ('keys', 'Keyboard controls'), ('saving', 'Saving your game'), ('tips', 'Tips'),
        ('web', 'Playing in the browser'), ('credits', 'Credits'), ('version', 'About this version')]
 parts = ['<p>A sci-fi roguelike: wake up in a blood-soaked trauma centre with military wetware in your head, '
          'and fight your way through the station.</p><ul class="toc">' +
          ''.join(f'<li><a href="#h-{a}">{esc(t)}</a></li>' for a, t in toc) + '</ul>',
+         section('touch', 'Touch controls', TOUCH),
          section('about', 'About the game', intro),
          section('keys', 'Keyboard controls', '<div class="box key"><h3>The keys to remember</h3>' + dl(KEY_HINTS) + '</div>'
                  '<h3>All keys (from the in-game help, <kbd>?</kbd>)</h3>'
@@ -103,4 +111,4 @@ parts = ['<p>A sci-fi roguelike: wake up in a blood-soaked trauma centre with mi
          section('credits', 'Credits', CREDITS),
          section('version', 'About this version', VERSION)]
 out = sys.argv[1] if len(sys.argv) > 1 else '.'
-open(os.path.join(out, 'help.html'), 'w').write('\n'.join(parts))
+open(os.path.join(out, 'help.html'), 'w', encoding='utf-8').write('\n'.join(parts))
