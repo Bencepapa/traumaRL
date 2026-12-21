@@ -20,9 +20,9 @@ const SLOT = 48, NSLOT = 64, SPR = 16;   /* sheet sprite size: TraumaSprites.png
    The WM keeps the map's size like every window's (state.fs.map, 8..11); here it is a step:
    8 -> 16 px, 9 -> 32, 10 -> 48, 11 -> 64. */
 const MAPSTEP0 = 8, MAPSTEPS = 4;
-const touchZoomLevels = [1, 1.5, 2, 3, 4];
+const touchZoomLevels = [1, 1.2, 1.5, 2, 3, 4];
 let touchZoom = 1;
-const mapCell = () => touchLayout ? SPR * touchZoom : SPR * (Math.max(0, Math.min(MAPSTEPS - 1, (wm && wm.zoomed('map') || MAPSTEP0) - MAPSTEP0)) + 1);
+const mapCell = () => touchLayout ? Math.round(SPR * touchZoom) : SPR * (Math.max(0, Math.min(MAPSTEPS - 1, (wm && wm.zoomed('map') || MAPSTEP0) - MAPSTEP0)) + 1);
 const portraitQuery = matchMedia('(orientation: portrait)');
 const touchLayout = new URLSearchParams(location.search).get('touch') === '1' || matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch-layout', touchLayout);
@@ -166,6 +166,70 @@ function icon(id, fg) {
 	return im;
 }
 
+const bulletEffects = [];
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function queueBulletEffects(shots) {
+	if (!shots || reduceMotion.matches) return;
+	const start = performance.now();
+	for (const [level, x, y, endX, endY, ...cover] of shots) {
+		const dx = endX - x, dy = endY - y;
+		const length = Math.hypot(dx, dy);
+		const travel = Math.min(450, 55 * length);
+		bulletEffects.push({ level, x, y, dx, dy, start, travel, cover: cover.map(([cx, cy, type]) => ({
+			x: cx, y: cy, hard: type === 2,
+			delay: travel * Math.max(0, Math.min(1, ((cx - x) * dx + (cy - y) * dy) / (length * length))),
+			particles: Array.from({ length: type === 2 ? 10 : 7 }, () => {
+				const angle = Math.atan2(dy, dx) + (Math.random() - .5) * Math.PI;
+				const speed = .2 + Math.random() * .75;
+				return [Math.cos(angle) * speed, Math.sin(angle) * speed];
+			})
+		})) });
+	}
+}
+
+function drawBulletEffects(g, cell, map) {
+	const now = performance.now();
+	const [ox, oy, level] = map.origin;
+	const xPixel = x => (x - ox + map.offsetX + .5) * cell;
+	const yPixel = y => (y - oy + map.offsetY + .5) * cell;
+	let active = false;
+	for (let i = bulletEffects.length - 1; i >= 0; i--) {
+		const shot = bulletEffects[i], age = now - shot.start;
+		const lifetime = shot.travel + (shot.cover.length ? 1600 : 70);
+		if (reduceMotion.matches || shot.level !== level || age >= lifetime) {
+			bulletEffects.splice(i, 1);
+			continue;
+		}
+		active = true;
+		if (age < shot.travel + 70) {
+			const head = Math.min(1, age / shot.travel);
+			const tail = Math.max(0, (age - 70) / shot.travel);
+			g.strokeStyle = '#fff0b0';
+			g.globalAlpha = Math.min(1, (shot.travel + 70 - age) / 70);
+			g.lineWidth = Math.max(1, cell / 12);
+			g.beginPath();
+			g.moveTo(xPixel(shot.x + shot.dx * tail), yPixel(shot.y + shot.dy * tail));
+			g.lineTo(xPixel(shot.x + shot.dx * head), yPixel(shot.y + shot.dy * head));
+			g.stroke();
+		}
+		for (const impact of shot.cover) {
+			const elapsed = age - impact.delay;
+			if (elapsed < 0 || elapsed >= 1600) continue;
+			const progress = elapsed / 1600;
+			const spark = impact.hard && elapsed < 180;
+			g.fillStyle = spark ? '#ffd27a' : impact.hard ? '#bcb1a3' : '#b89166';
+			g.globalAlpha = (spark ? .95 : .65) * (1 - progress);
+			const spread = .12 + .8 * Math.sqrt(progress);
+			const size = Math.max(1, Math.round(cell * (spark ? .11 : .08 + .05 * progress)));
+			for (const [vx, vy] of impact.particles) {
+				g.fillRect(Math.round(xPixel(impact.x + vx * spread)), Math.round(yPixel(impact.y + vy * spread)), size, size);
+			}
+		}
+	}
+	g.globalAlpha = 1;
+	if (active) redraw();
+}
+
 /* ---------- map (the only canvas) ---------- */
 function draw() {
 	dirty = false;
@@ -218,6 +282,7 @@ function draw() {
 		if (y < y0 || y >= y0 + h || x < x0 || x >= x0 + w) continue;
 		g.fillStyle = hex(rgb); g.fillText(s, (x - x0) * cell, (y - y0) * cell - cell / SPR);
 	}
+	if (drawnMap && bulletEffects.length) drawBulletEffects(g, cell, drawnMap);
 	/* the game centres its own viewport on the hero: the page centres that viewport in the window
 	   (scrolls it when the window is smaller, clamped at the edges) */
 	const width = cv.width * scale, height = cv.height * scale;
@@ -398,17 +463,28 @@ function sendMapControl(code, key) {
 	if (info.aimMode) sendKey('Escape', 'Escape', '');
 	sendKey(code, key, '');
 }
+let helpTipTimer;
+function finishHelpTip() {
+	if (L.helpTipSeen || !touchLayout) return;
+	L.helpTipSeen = true;
+	clearTimeout(helpTipTimer);
+	saveLayout(true);
+	updateTouch(info);
+}
 function updateTouch(i) {
 	const atMap = !!i.atCmd && !i.full && !i.menu;
 	const inspecting = i.aimMode === 'inspect', aiming = i.aimMode === 'aim';
 	const tip = $('touch-tip');
 	const click = touchLayout ? 'Tap' : 'Click';
+	const teachHelp = touchLayout && atMap && !L.helpTipSeen && !i.followingRoute && !i.route?.length;
+	if (teachHelp && !helpTipTimer) helpTipTimer = setTimeout(finishHelpTip, 9000);
 	const help = touchLayout && aiming ? (i.aimLabel === 'Throw'
 		? 'Tap a tile to aim the throw. Tap it again or press Throw.'
 		: 'Tap a target to select it. Tap it again or press Fire to shoot.')
 		: touchLayout && inspecting ? 'Tap a tile to examine it.'
 		: i.followingRoute ? click + ' the map to stop.'
-		: i.route?.length ? click + ' the destination again to follow the blue route.' : '';
+		: i.route?.length ? click + ' the destination again to follow the blue route.'
+		: teachHelp ? 'Hold a weapon, wetware icon or stat for a quick explanation.' : '';
 	if (tip.textContent !== help) tip.textContent = help;
 	tip.hidden = !help || !!i.full;
 	if (!touchLayout) return;
@@ -448,7 +524,11 @@ function updateEquipmentSlots(i) {
 		button.setAttribute('aria-pressed', active);
 	}
 }
+const dodgeHelp = ['Dodge', 'Moving reduces damage from incoming attacks. BoostWare strengthens this benefit. S. dodge means a stronger reduction.'];
 const meterHelp = {
+	'Attk:': ['Attack', 'This is your current damage multiplier. Standing still builds aim for ranged weapons. BoostWare increases melee damage.'],
+	'(dodge)': dodgeHelp,
+	'(s. dodge)': dodgeHelp,
 	'HP:': ['Health', 'Damage that gets past the shield reduces health. At zero HP, the run ends.'],
 	'SD:': ['Shield', 'The shield absorbs damage before health. It recharges when it is active and you are not taking shield damage.'],
 	'EN:': ['Energy', 'Active wetware uses energy each turn. At zero energy it switches off. Energy recovers after a short recharge delay.'],
@@ -575,12 +655,14 @@ function status(rows) {
 			return;
 		}
 		if (touchLayout && (!segs.length || segs.some(([text]) => text === 'None'))) return;
-		const hint = segs.find(([text]) => typeof text === 'string' && meterHelp[text.trim()]);
+		const hint = segs.map(([text]) => typeof text === 'string' ? text.trim() : '')
+			.map(text => text.startsWith('Attk:') ? 'Attk:' : text)
+			.find(label => meterHelp[label]);
 		const row = touchLayout ? document.createElement('div') : hint ? document.createElement('span') : pre;
 		if (touchLayout) row.className = 'touch-status-row';
 		else if (i) pre.append('\n');
 		if (hint) {
-			const [title, description] = meterHelp[hint[0].trim()];
+			const [title, description] = meterHelp[hint];
 			const open = () => showInfo(title, '', description);
 			row.classList.add('meter-help');
 			row.tabIndex = 0;
@@ -616,9 +698,9 @@ function status(rows) {
 			return;
 		}
 		if (!portrait) { pre.append(row); return; }
-		const label = hint?.[0].trim();
+		const label = hint;
 		const previousLabel = rows[i - 1]?.find(([text]) => text === 'SD:' || text === 'EN:');
-		if (label === 'HP:' || label === 'SD:' || label === 'EN:' || previousLabel) vitals.append(row);
+		if ((hint && label !== 'Am:') || previousLabel) vitals.append(row);
 		else if (label === 'Am:' || i === 1 || i === 2) gear.append(row);
 	});
 }
@@ -744,6 +826,7 @@ function stripKeyboardAimHint(text) {
 	return text.replace(/Move the cursor to examine\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').replace(/Find a target\.\s+[fxt]\s+to confirm\.\s+ESC to exit\.(?:\s*\(x\d+\))?/gi, '').trim();
 }
 function showInfo(title, summary, description) {
+	finishHelpTip();
 	if (info.followingRoute) sendKey('Escape', 'Escape', '');
 	$('target-info-title').textContent = title;
 	$('target-info-summary').textContent = summary;
@@ -833,7 +916,7 @@ async function makeWM() {
 	try {
 		const d = await getFile('web-layout.json');
 		if (d) { const s = JSON.parse(new TextDecoder().decode(d)); L = { wm: s.wm || null, face: s.face || '', sound: !!s.sound, name: s.name,
-			uiBorders: s.uiBorders, uiFont: s.uiFont }; }
+			uiBorders: s.uiBorders, uiFont: s.uiFont, helpTipSeen: !!s.helpTipSeen }; }
 	} catch (_) { }
 	applyAppearance();
 	if (upstreamSite) loadFace(L.face);
@@ -947,6 +1030,8 @@ async function main() {
 			scr = m.cells;
 			try { info = JSON.parse(m.info); } catch (err) { console.error('info', err); return; }
 			if (!app.running && !ended) { app.running = window.trauma.running = true; app.status(''); $('game').hidden = false; wm.apply(); }
+			if (info.full || info.readLog || info.sceneLines) bulletEffects.length = 0;
+			else queueBulletEffects(info.bullets);
 			update(info); redraw();
 		}
 		else if (m.t === 'started') app.status(sav ? 'Loading the saved run…' : 'Generating the station…');

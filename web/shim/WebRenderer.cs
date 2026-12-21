@@ -45,6 +45,18 @@ namespace RogueBasin{
 		public void Sleep(ulong ms){}
 		public void Setup(int width, int height){ Clear(); }
 		bool full; //a whole-screen view is up (movie, history, end screen): DrawFrame(clear) since the last Clear()
+		static readonly List<string> bullets = new List<string>();
+		internal static void QueueBullet(Dungeon dungeon, int level, Point start, Point end){
+			var shot = new StringBuilder("[").Append(level).Append(',').Append(start.x).Append(',').Append(start.y)
+				.Append(',').Append(end.x).Append(',').Append(end.y);
+			foreach(var p in Utility.GetPointsOnLine(start, end)){
+				if(p == start || p == end) continue;
+				int cover = !Dungeon.IsTerrainWalkable(dungeon.GetTerrainAtPoint(level, p)) ? 2
+					: dungeon.FeatureAtSpace(level, p) is Feature feature && !feature.IsBlocking ? 1 : 0;
+				if(cover != 0) shot.Append(",[").Append(p.x).Append(',').Append(p.y).Append(',').Append(cover).Append(']');
+			}
+			bullets.Add(shot.Append(']').ToString());
+		}
 		static int histSent;
 		public void Flush(){
 			var sb = new StringBuilder("{\"cols\":60,\"rows\":35,\"stride\":" + Cols + ",\"layers\":4,\"texts\":[");
@@ -56,9 +68,12 @@ namespace RogueBasin{
 			sb.Append(']');
 			if(RogueBase.RvipMenuJson != null) sb.Append(",\"menu\":").Append(RogueBase.RvipMenuJson);
 			Panes(sb);
+			bool hasBullets = !full && bullets.Count > 0;
+			if(hasBullets) sb.Append(",\"bullets\":[").Append(string.Join(",", bullets)).Append(']');
+			bullets.Clear();
 			sb.Append('}');
 			string info = sb.ToString();
-			if(info == lastInfo && Cells.AsSpan().SequenceEqual(lastCells)) return;
+			if(!hasBullets && info == lastInfo && Cells.AsSpan().SequenceEqual(lastCells)) return;
 			lastInfo = info; if(lastCells.Length != Cells.Length) lastCells = new int[Cells.Length]; Cells.CopyTo(lastCells, 0);
 			RvipInput.Backend.Present(Cells, info);
 		}

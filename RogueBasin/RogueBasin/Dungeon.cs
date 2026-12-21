@@ -684,18 +684,26 @@ namespace RogueBasin
             var targetSquares = CalculateTrajectory(target);
             Monster monster = FirstMonsterInTrajectory(targetSquares);
 
+#if WEB
+            var end = monster?.LocationMap ?? targetSquares.LastOrDefault();
+            if (Screen.Instance.CombatAnimations && end != null && end != player.LocationMap)
+                MapRendererSDLDotNet.QueueBullet(this, player.LocationLevel, player.LocationMap, end);
+#endif
+
             if (monster == null)
             {
                 LogFile.Log.LogEntryDebug("No monster in target for pistol-like weapon. Ammo used anyway.", LogDebugLevel.Medium);
                 return true;
             }
 
+#if !WEB
             var targetSquaresToDraw = targetSquares.Count() > 1 ? targetSquares.GetRange(1, targetSquares.Count - 1) :
                 targetSquares;
 
             //Draw attack
 
             Screen.Instance.DrawAreaAttackAnimation(targetSquaresToDraw, System.Drawing.Color.Gray);
+#endif
 
             //Apply damage
             player.AttackMonsterRanged(monster, damageBase);

@@ -10,10 +10,17 @@
 
 ## Presentation
 
+- Use the [current color inventory](COLOR-PALETTE.md) to prototype distinct map markers for threats, passive devices and pickups. Preserve the level palettes and the keycard-to-lock color match. Follow the original contrast hierarchy with dark walls, consistent muted cover and brighter interactive objects.
+
 - Prototype optional connected walls as a renderer setting. Keep doors and locks distinct and compare readability in corridors and rooms at each zoom level.
-- Show a brief projectile trace at each piece of cover it passes through. Distinguish soft cover from hard cover and let the dust linger and disperse over one to two seconds.
+- Pistol and rifle shots now have a moving trace and distinct soft and hard cover particles, with dust fading over 1.6 seconds. Extend the effect to shotgun spread and laser fire.
 - Add short cues for EMP and stun before experimenting with idle animation. Keep tactical effects readable on a phone.
 - Evaluate recorded or designed sound effects and a separate music setting. Check audibility and let players control both independently.
+
+## Player onboarding
+
+- Teach press-and-hold help on the first playable screen. Keep the same tips accessible from equipment and stats during the run.
+- Prototype a short optional training room for movement, aiming and firing, and activating wetware. Teach attack and dodge while the player can see those stats change.
 
 ## Later gameplay experiments
 
