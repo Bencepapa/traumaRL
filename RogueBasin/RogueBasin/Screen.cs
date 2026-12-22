@@ -1064,11 +1064,9 @@ namespace RogueBasin {
             //First level in tileMap
             DrawMap(levelToDisplay, dungeon.Levels);
 
-            //Draw locks
-            DrawLocks(levelToDisplay, dungeon.Locks);
-
-            //Draw fixed features
+            //A lock takes precedence over any fixed feature on its tile.
             DrawFeatures(levelToDisplay, dungeon.Features);
+            DrawLocks(levelToDisplay, dungeon.Locks);
 
             //Draw items (will appear on top of staircases etc.)
             DrawItems(levelToDisplay, dungeon.Items);
@@ -2286,7 +2284,9 @@ namespace RogueBasin {
                         continue;
 
                     tileMapLayer(TileLevel.Features)[ViewRelative(thisLock.LocationMap)] = new TileEngine.TileCell(thisLock.Representation);
-                    tileMapLayer(TileLevel.Features)[ViewRelative(thisLock.LocationMap)].TileFlag = new LibtcodColorFlags(featureColor);
+                    //The door sprite contains transparent pixels. Cover the gold door terrain underneath it.
+                    tileMapLayer(TileLevel.Features)[ViewRelative(thisLock.LocationMap)].TileFlag =
+                        new LibtcodColorFlags(featureColor, System.Drawing.Color.Black);
                 }
             }
 
@@ -2423,7 +2423,8 @@ namespace RogueBasin {
                         {
                             //Draw as a colouring on terrain
 
-                            if (isViewVisible(headingLoc))
+                            var terrain = map.mapSquares[headingLoc.x, headingLoc.y].Terrain;
+                            if (isViewVisible(headingLoc) && terrain != MapTerrain.ClosedLock && terrain != MapTerrain.OpenLock)
                             {
                                 int featureChar = tileMapLayer(TileLevel.Features)[ViewRelative(headingLoc)].TileID;
 

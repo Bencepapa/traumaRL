@@ -632,6 +632,7 @@ function status(rows) {
 		rows = [...rows.slice(0, next), ...rows.slice(energy, energy + 2), ...rows.slice(next, energy), ...rows.slice(energy + 2)];
 	}
 	rows.forEach((segs, i) => {
+		if (touchLayout && i === 1) return;
 		const slots = equipmentRow(segs);
 		if (slots.length) {
 			const weapon = /^[1-9]$/.test(slots[0][0]);
@@ -679,7 +680,10 @@ function status(rows) {
 				}
 			};
 		}
-		for (const [v, rgb] of segs) {
+		const locationRow = touchLayout && i === 2;
+		const segments = locationRow ? [...rows[1], [' ', 0], ...segs] : segs;
+		for (const [v, rgb] of segments) {
+			if (locationRow && v === ' ') { row.append(' '); continue; }
 			if (typeof v === 'number') row.append(icon(v, rgb));
 			else {
 				const span = document.createElement('span');
@@ -690,7 +694,7 @@ function status(rows) {
 			}
 		}
 		if (row === pre) return;
-		if (touchLayout && i === 2) {
+		if (locationRow) {
 			const location = document.createElement('div');
 			location.id = 'touch-location';
 			location.append(row);
@@ -701,7 +705,7 @@ function status(rows) {
 		const label = hint;
 		const previousLabel = rows[i - 1]?.find(([text]) => text === 'SD:' || text === 'EN:');
 		if ((hint && label !== 'Am:') || previousLabel) vitals.append(row);
-		else if (label === 'Am:' || i === 1 || i === 2) gear.append(row);
+		else if (label === 'Am:') gear.append(row);
 	});
 }
 function inventory(rows) {
