@@ -36,6 +36,7 @@ namespace RogueBasin{
 		}
 		public static void Main(string[] args){
 			RvipInput.Backend = new WebBackend();
+			Screen.LegacyColorShading = Array.IndexOf(args, "legacy-colors") >= 0;
 			Unpack();
 			byte[] sav = WebBackend.JsInitialFile(RvipSave.File); //the page read it from IndexedDB
 			if(sav != null && sav.Length > 0) File.WriteAllBytes(RvipSave.File, sav);

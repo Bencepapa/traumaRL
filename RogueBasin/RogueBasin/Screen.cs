@@ -990,10 +990,14 @@ namespace RogueBasin {
             return false;
         }
 
+        internal static bool LegacyColorShading { get; set; }
+
         private System.Drawing.Color ColorInterpolate(System.Drawing.Color from, System.Drawing.Color to, double degree)
         {
             libtcodWrapper.Color interpolated = Color.Interpolate(Color.FromRGB(from.R, from.G, from.B), Color.FromRGB(to.R, to.G, to.B), degree);
-            return System.Drawing.Color.FromArgb(interpolated.Red, interpolated.Blue, interpolated.Green);
+            return LegacyColorShading
+                ? System.Drawing.Color.FromArgb(interpolated.Red, interpolated.Blue, interpolated.Green)
+                : System.Drawing.Color.FromArgb(interpolated.Red, interpolated.Green, interpolated.Blue);
         }
 
         private void DrawPC(int levelToDraw, Player player)

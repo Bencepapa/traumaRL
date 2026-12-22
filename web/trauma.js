@@ -1084,11 +1084,12 @@ function applyAppearance() {
 	redraw();
 }
 function syncMapAppearance() {
-	const classic = !continuousLines() && !mapMarkers() && L.uiBorders === 'ascii' && L.uiFont === 'classic';
-	const graphics = continuousLines() && !mapMarkers() && L.uiBorders !== 'ascii' && L.uiFont !== 'classic';
+	const classic = !!L.legacyColors && !continuousLines() && !mapMarkers() && L.uiBorders === 'ascii' && L.uiFont === 'classic';
+	const graphics = !L.legacyColors && continuousLines() && !mapMarkers() && L.uiBorders !== 'ascii' && L.uiFont !== 'classic';
 	$('map-presentation').value = classic ? 'xterm' : graphics ? 'graphics' : 'custom';
 	$('continuous-lines').checked = continuousLines();
 	$('mapMarkers').checked = mapMarkers();
+	$('legacy-colors').checked = !!L.legacyColors;
 	$('appearance-borders').value = L.uiBorders || 'native';
 	$('appearance-font').value = L.uiFont || 'native';
 }
@@ -1117,7 +1118,7 @@ async function makeWM() {
 		const d = await getFile('web-layout.json');
 		if (d) { const s = JSON.parse(new TextDecoder().decode(d)); L = { wm: s.wm || null, face: s.face || '', sound: !!s.sound, name: s.name,
 			uiBorders: s.uiBorders, uiFont: s.uiFont, helpTipSeen: !!s.helpTipSeen,
-			continuousLines: s.continuousLines ?? (s.aimLine !== false && s.inspectLine !== false), mapMarkers: s.mapMarkers }; }
+			continuousLines: s.continuousLines ?? (s.aimLine !== false && s.inspectLine !== false), mapMarkers: s.mapMarkers, legacyColors: !!s.legacyColors }; }
 	} catch (_) { }
 	applyAppearance();
 	if (upstreamSite) loadFace(L.face);
@@ -1152,15 +1153,21 @@ function bar() {
 	document.querySelectorAll('.win, #read-log, #touch-settings, #target-info, #help .panel, #overlay .card').forEach(addAsciiFrame);
 	$('btn-settings').onclick = openSettings;
 	const saveMapAppearance = () => { syncMapAppearance(); applyAppearance(); updateTouch(info); saveLayout(true); };
+	const setLegacyColors = enabled => {
+		L.legacyColors = enabled;
+		sendKey('RvipColors', enabled ? 'legacy' : 'rgb', '');
+	};
 	$('map-presentation').onchange = e => {
 		const graphics = e.currentTarget.value === 'graphics';
 		L.continuousLines = graphics;
+		setLegacyColors(!graphics);
 		L.mapMarkers = false;
 		L.uiBorders = graphics ? 'native' : 'ascii';
 		L.uiFont = graphics ? 'native' : 'classic';
 		saveMapAppearance();
 	};
 	$('continuous-lines').onchange = e => { L.continuousLines = e.currentTarget.checked; saveMapAppearance(); };
+	$('legacy-colors').onchange = e => { setLegacyColors(e.currentTarget.checked); saveMapAppearance(); };
 	$('mapMarkers').onchange = e => { L.mapMarkers = e.currentTarget.checked; saveMapAppearance(); };
 	$('touch-zoom').onchange = e => {
 		touchZoom = Number(e.currentTarget.value);
@@ -1268,6 +1275,7 @@ async function main() {
 	/* RVIP 9: the game never asks a name (always "Dave"): ask once for the graveyard, kept in web-layout.json; Cancel = no name */
 	if (upstreamSite && typeof L.name !== 'string') { let n = ''; try { n = window.prompt('Your name for the graveyard and leaderboard (Cancel: none):', ''); } catch (e) {}  /* prompt() throws in embedded browsers: no name, game still starts */ L.name = (n || '').trim().slice(0, 30); saveLayout(true); }
 	const args = new URLSearchParams(location.search).has('rviplocks') ? ['rviplocks'] : [];
+	if (L.legacyColors) args.push('legacy-colors');
 	if (upstreamSite && L.name) args.push('name=' + L.name);
 	worker.postMessage({ t: 'init', ring: ring.buffer, files, args });
 	window.addEventListener('keydown', onKey);
