@@ -214,15 +214,30 @@ function icon(id, fg) {
 
 const bulletEffects = [];
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-function queueBulletEffects(shots) {
+function readMapTile(frame, cells, level, x, y) {
+	if (!cells || frame.full || frame.mapOrigin?.[2] !== level) return null;
+	const [ox, oy] = frame.mapOrigin, [mx, my, width, height] = frame.map;
+	const col = x - ox, row = y - oy;
+	if (col < 0 || col >= width || row < 0 || row >= height) return null;
+	const size = 1 + frame.layers * 3;
+	const offset = ((my + row) * (frame.stride || frame.cols) + mx + col) * size;
+	return cells.slice(offset, offset + 1 + cells[offset] * 3);
+}
+function heldImpactTile(level, x, y, now) {
+	return bulletEffects.find(shot => shot.level === level && shot.endX === x && shot.endY === y
+		&& shot.before && now < shot.start + shot.travel)?.before;
+}
+function queueBulletEffects(shots, previousInfo, previousCells) {
 	if (!shots || reduceMotion.matches) return;
 	const start = performance.now();
 	for (const [level, x, y, endX, endY, ...cover] of shots) {
 		const color = typeof cover[0] === 'number' ? hex(cover.shift()) : '#fff0b0';
 		const dx = endX - x, dy = endY - y;
 		const length = Math.hypot(dx, dy);
-		const travel = Math.min(450, 55 * length);
-		bulletEffects.push({ level, x, y, dx, dy, start, travel, color, cover: cover.map(([cx, cy, type]) => ({
+		const travel = Math.max(32, Math.min(170, 22 * length));
+		const before = heldImpactTile(level, endX, endY, start)
+			|| readMapTile(previousInfo, previousCells, level, endX, endY);
+		bulletEffects.push({ level, x, y, dx, dy, endX, endY, start, travel, color, before, cover: cover.map(([cx, cy, type]) => ({
 			x: cx, y: cy, hard: type === 2,
 			delay: travel * Math.max(0, Math.min(1, ((cx - x) * dx + (cy - y) * dy) / (length * length))),
 			particles: Array.from({ length: type === 2 ? 10 : 7 }, () => {
@@ -258,6 +273,14 @@ function drawBulletEffects(g, cell, map) {
 			g.moveTo(xPixel(shot.x + shot.dx * tail), yPixel(shot.y + shot.dy * tail));
 			g.lineTo(xPixel(shot.x + shot.dx * head), yPixel(shot.y + shot.dy * head));
 			g.stroke();
+		}
+		if (age >= shot.travel && age < shot.travel + 65) {
+			const x = xPixel(shot.endX), y = yPixel(shot.endY);
+			const radius = cell * (.12 + (age - shot.travel) / 260);
+			g.globalAlpha = .8 * (1 - (age - shot.travel) / 65);
+			g.strokeStyle = shot.color;
+			g.lineWidth = Math.max(1, cell / 14);
+			g.strokeRect(x - radius, y - radius, 2 * radius, 2 * radius);
 		}
 		for (const impact of shot.cover) {
 			const elapsed = age - impact.delay;
@@ -383,6 +406,9 @@ function connectedWall(mask, id, fg, bg) {
 	g.fillStyle = hex(fg);
 	if (horizontal === 2 || horizontal === 8) {
 		g.fillRect(leftBranch ? cornerWidth - 1 : SPR - cornerWidth, 0, 1, SPR);
+	} else if (mask === 1 || mask === 4) {
+		// Cap a real free end without inventing a wall on the neighboring tile.
+		g.fillRect(half - 3, mask === 1 ? bottom - 1 : top, 6, 1);
 	}
 	wallSprites.set(key, tile);
 	return tile;
@@ -442,9 +468,22 @@ function draw() {
 	const g = cv.getContext('2d');
 	const architecture = L.connectedWalls && drawnMap && info.architecture;
 	g.imageSmoothingEnabled = false;
+	const pendingImpacts = new Map();
+	if (drawnMap && bulletEffects.length && !reduceMotion.matches) {
+		const now = performance.now(), [ox, oy, level] = drawnMap.origin;
+		for (const shot of bulletEffects) {
+			if (shot.level !== level || !shot.before || now >= shot.start + shot.travel) continue;
+			const col = shot.endX - ox, row = shot.endY - oy;
+			if (col < 0 || col >= drawnMap.mapWidth || row < 0 || row >= drawnMap.mapHeight) continue;
+			const key = (row + drawnMap.offsetY) * w + col + drawnMap.offsetX;
+			if (!pendingImpacts.has(key)) pendingImpacts.set(key, shot.before);
+		}
+	}
 	g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
 	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const o = (x0 + x + (y0 + y) * C) * S, n = scr[o];
+		const previous = pendingImpacts.get(y * w + x);
+		const layers = previous || scr;
+		const o = previous ? 0 : (x0 + x + (y0 + y) * C) * S, n = layers[o];
 		let structure = '.';
 		if (architecture) {
 			const col = x - drawnMap.offsetX, row = y - drawnMap.offsetY;
@@ -453,9 +492,9 @@ function draw() {
 		}
 		const wall = structure >= '0' && structure <= '9' || structure >= 'a' && structure <= 'f';
 		for (let l = 0; l < n; l++) {
-			const p = o + 1 + l * 3, id = scr[p];
+			const p = o + 1 + l * 3, id = layers[p];
 			const tile = l === 0 && wall
-				? connectedWall(parseInt(structure, 16), id, scr[p + 1], scr[p + 2]) : sprite(id, scr[p + 1], scr[p + 2]);
+				? connectedWall(parseInt(structure, 16), id, layers[p + 1], layers[p + 2]) : sprite(id, layers[p + 1], layers[p + 2]);
 			drawMapTile(g, tile, x * cell, y * cell, cell, rotateDoor(structure, id) ? id : 0);
 		}
 	}
@@ -1076,10 +1115,18 @@ function updateReadLog(lines, keyCards, sceneLines, sceneTitle) {
 	heading.textContent = sceneLines ? sceneTitle || 'Station event' : keyCards ? 'Key cards' : 'Logs';
 	heading.hidden = !!sceneLines && !sceneTitle;
 	if (sceneLines) {
-		const text = sceneLines.map(line => line.trimEnd()).join('\n').trim();
+		const rows = sceneLines.map(line => line.trimEnd());
+		const first = rows.findIndex(Boolean);
+		let end = rows.length;
+		while (end > 0 && !rows[end - 1]) end--;
+		const contentRows = first < 0 ? [] : rows.slice(first, end);
+		const centers = contentRows.filter(Boolean).map(line => line.length + line.length - line.trimStart().length);
+		const centered = !sceneTitle && centers.length > 1 && contentRows.some(line => /[a-z]/i.test(line))
+			&& Math.max(...centers) - Math.min(...centers) <= 2;
 		const panel = document.createElement('div');
-		panel.className = 'event-lines';
-		appendLogText(panel, text);
+		panel.className = sceneTitle ? 'event-lines' : 'event-lines movie-lines';
+		panel.classList.toggle('centered-movie', centered);
+		appendLogText(panel, (centered ? contentRows.map(line => line.trimStart()) : contentRows).join('\n'));
 		body.append(panel);
 		if (!dialog.open) dialog.showModal();
 		return;
@@ -1412,11 +1459,12 @@ async function main() {
 	worker.onmessage = e => {
 		const m = e.data;
 		if (m.t === 'screen') {
+			const previousInfo = info, previousCells = scr;
 			scr = m.cells;
 			try { info = JSON.parse(m.info); } catch (err) { console.error('info', err); return; }
 			if (!app.running && !ended) { app.running = window.trauma.running = true; app.status(''); $('game').hidden = false; wm.apply(); }
 			if (info.full || info.readLog || info.sceneLines) bulletEffects.length = 0;
-			else queueBulletEffects(info.bullets);
+			else queueBulletEffects(info.bullets, previousInfo, previousCells);
 			update(info); redraw();
 		}
 		else if (m.t === 'started') app.status(sav ? 'Loading the saved run…' : 'Generating the station…');
