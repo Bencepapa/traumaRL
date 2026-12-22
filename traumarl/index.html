@@ -135,6 +135,10 @@
 	#target-help { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: 0; }
 	.touch-layout #target-help { min-height: 44px; min-width: 36px; }
 	#target-info { width: min(94vw, 430px); color: var(--text); background: var(--panel); border: 1px solid var(--line); }
+	#tile-debug-dialog { width: min(94vw, 600px); color: var(--text); background: var(--panel); border: 1px solid var(--line); }
+	#tile-debug-dialog::backdrop { background: #000a; }
+	#tile-debug-dialog h2 { font-size: 16px; color: #ffdb4d; }
+	#tile-debug-text { display: block; width: 100%; height: min(55dvh, 30em); margin-block: 8px; background: var(--bg); color: var(--text); font: 13px ui-monospace, monospace; }
 	#target-info::backdrop { background: #000a; }
 	#target-info h2 { font-size: 16px; color: var(--accent); }
 	#target-info button { min-height: 44px; }
@@ -145,6 +149,7 @@
 	.equipment-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; }
 	.equipment-slot { min-height: 44px; padding: 4px; display: grid; place-items: center; }
 	#stat .equipment-slot img { width: 32px; height: 32px; max-width: none; image-rendering: pixelated; }
+	#touch-wait { color: var(--accent); font: 600 13px ui-monospace, monospace; }
 	.equipment-slot[aria-pressed="true"] { border-color: var(--accent); background: #312918; }
 	.equipment-slot:is(:disabled, [aria-disabled="true"]) { opacity: .7; cursor: default; }
 	.touch-layout #touch-bar {
@@ -161,7 +166,7 @@
 			align-items: center; padding: 2px 4px; background: var(--panel);
 		}
 		#touch-weapons-dock .weapon-slots { width: 100%; margin: 0; }
-		#touch-weapons-dock .equipment-group { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; }
+		#touch-weapons-dock .equipment-group { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; }
 		#touch-weapons-dock .equipment-slot { padding: 2px; }
 		#touch-weapons-dock img { width: min(28px, 7vw); height: auto; image-rendering: pixelated; }
 		.touch-layout #stat { display: grid; grid-template-columns: minmax(132px, 1fr) minmax(0, 1fr); gap: 4px 12px; }
@@ -300,6 +305,7 @@
 			<label><input type="checkbox" id="continuous-lines"> Continuous aim and examine lines</label>
 			<label><input type="checkbox" id="mapMarkers"> Pickup and threat markers</label>
 			<label><input type="checkbox" id="legacy-colors"> Legacy color shading</label>
+			<label><input type="checkbox" id="connected-walls"> Connected walls</label>
 			<label class="appearance-option">Borders <select id="appearance-borders"><option value="native">Thin gray</option><option value="ascii">Classic ASCII</option></select></label>
 			<label class="appearance-option">Font <select id="appearance-font"><option value="native">Readable</option><option value="classic">Original Alexis</option></select></label>
 		</details>
@@ -308,6 +314,15 @@
 		<button type="button" data-action="btn-export">Export save</button>
 		<button type="button" data-action="btn-import">Import save</button>
 		<button type="button" data-action="btn-new">New game</button>
+		<button>Close</button>
+	</form>
+</dialog>
+
+<dialog id="tile-debug-dialog" aria-labelledby="tile-debug-title">
+	<form method="dialog">
+		<h2 id="tile-debug-title">Tile report</h2>
+		<textarea id="tile-debug-text" aria-label="Tile report JSON" readonly spellcheck="false"></textarea>
+		<button type="button" id="tile-debug-copy">Copy report</button>
 		<button>Close</button>
 	</form>
 </dialog>
@@ -344,7 +359,6 @@
 <script src="../rvip-wm.js"></script>
 <script src="../rvip-app.js"></script>
 <script src="../rvip-sound.js"></script>
-<script src="trauma.js?v=9306be2"></script>
+<script src="trauma.js?v=03eb725"></script>
 </body>
 </html>
-
