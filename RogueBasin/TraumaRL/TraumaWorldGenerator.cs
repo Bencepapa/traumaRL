@@ -735,23 +735,85 @@ DecorationFeatureDetails.DecorationFeatures.Bin
                 if (!featuresByLevel.ContainsKey(thisLevel))
                     continue;
 
+                int furnishedRooms = 0;
                 foreach (var room in roomsInThisLevel)
                 {
                     //if (Gaussian.BoxMuller(0, 1) < chanceToSkip)
                     //  continue;
 
-                    //Bias rooms towards one or two types
-                    var featuresAndWeights = featuresByLevel[thisLevel].Select(f => new Tuple<int, DecorationFeatureDetails.Decoration>((int)Math.Abs(Gaussian.BoxMuller(featureAv, featureStd)), DecorationFeatureDetails.decorationFeatures[f]));
-
                     var thisRoom = mapInfo.GetRoom(room);
+                    bool furnished = thisLevel == medicalLevel && furnishedRooms < 3
+                        && TryFurnishMedicalRoom(thisRoom, furnishedRooms);
+                    if (furnished)
+                        furnishedRooms++;
+
+                    var decorations = featuresByLevel[thisLevel].AsEnumerable();
+                    if (furnished)
+                        decorations = decorations.Where(f => f == DecorationFeatureDetails.DecorationFeatures.HumanCorpse
+                            || f == DecorationFeatureDetails.DecorationFeatures.HumanCorpse2
+                            || f == DecorationFeatureDetails.DecorationFeatures.Skeleton
+                            || f == DecorationFeatureDetails.DecorationFeatures.Bone);
+
+                    //Bias rooms towards one or two types
+                    var featuresAndWeights = decorations.Select(f => new Tuple<int, DecorationFeatureDetails.Decoration>(
+                        (int)Math.Abs(Gaussian.BoxMuller(featureAv, featureStd)), DecorationFeatureDetails.decorationFeatures[f]));
+
                     var thisRoomArea = thisRoom.Room.Width * thisRoom.Room.Height;
 
                     var numberOfFeatures = (int)Math.Abs(Gaussian.BoxMuller(thisRoomArea * avConcentration, thisRoomArea * stdConcentration));
                     //LogFile.Log.LogEntryDebug("bm " + numberOfFeatures, LogDebugLevel.Low);
 
-                    AddStandardDecorativeFeaturesToRoomUsingGrid(thisLevel, thisRoom, numberOfFeatures, featuresAndWeights);
+                    AddStandardDecorativeFeaturesToRoomUsingGrid(thisLevel, thisRoom,
+                        furnished ? Math.Max(0, numberOfFeatures - 3) : numberOfFeatures, featuresAndWeights);
                 }
             }
+        }
+
+        private bool TryFurnishMedicalRoom(TemplatePositioned room, int variant)
+        {
+            var floors = new HashSet<RogueBasin.Point>(RoomTemplateUtilities.GetPointsInRoomWithTerrain(room.Room, RoomTemplateTerrain.Floor));
+            var right = new RogueBasin.Point(1, 0);
+            var down = new RogueBasin.Point(0, 1);
+            var center = new RogueBasin.Point(room.Room.Width / 2, room.Room.Height / 2);
+            var dungeon = Game.Dungeon;
+            bool IsFree(RogueBasin.Point p)
+            {
+                if (!floors.Contains(p) || !floors.Contains(p - right) || !floors.Contains(p + right)
+                    || !floors.Contains(p - down) || !floors.Contains(p + down))
+                    return false;
+                var position = room.Location + p;
+                var contents = dungeon.MapSquareContents(medicalLevel, position);
+                return dungeon.GetTerrainAtPoint(medicalLevel, position) == MapTerrain.Empty
+                    && contents.feature == null && contents.items.Count == 0
+                    && contents.player == null && contents.monster == null;
+            }
+
+            var decorations = DecorationFeatureDetails.decorationFeatures;
+            var instruments = new[] { DecorationFeatureDetails.DecorationFeatures.Instrument1,
+                DecorationFeatureDetails.DecorationFeatures.Instrument2, DecorationFeatureDetails.DecorationFeatures.Instrument3 };
+            var instrument = decorations[instruments[variant]];
+            var automat = decorations[DecorationFeatureDetails.DecorationFeatures.MedicalAutomat];
+            var chair = decorations[DecorationFeatureDetails.DecorationFeatures.Chair1];
+            foreach (var p in floors.OrderBy(p => Math.Abs(p.x - center.x) + Math.Abs(p.y - center.y)).ThenBy(p => p.y).ThenBy(p => p.x))
+            {
+                if (!IsFree(p) || !IsFree(p + right) || !IsFree(p + down))
+                    continue;
+
+                var filler = new RoomFilling(room.Room);
+                AddExistingBlockingFeaturesToRoomFiller(medicalLevel, room, filler);
+                if (!filler.SetSquareUnWalkableIfMaintainsConnectivity(p)
+                    || !filler.SetSquareUnWalkableIfMaintainsConnectivity(p + right))
+                    continue;
+
+                dungeon.AddFeatureBlocking(new RogueBasin.Features.StandardDecorativeFeature(instrument.representation, instrument.colour),
+                    medicalLevel, room.Location + p, false);
+                dungeon.AddFeatureBlocking(new RogueBasin.Features.StandardDecorativeFeature(automat.representation, automat.colour),
+                    medicalLevel, room.Location + p + right, false);
+                dungeon.AddFeature(new RogueBasin.Features.StandardDecorativeFeature(chair.representation, chair.colour),
+                    medicalLevel, room.Location + p + down);
+                return true;
+            }
+            return false;
         }
 
         /*private IEnumerable<Connection> GetCriticalRouteBetweenElevators(MapInfo mapInfo, Dictionary<int, LevelInfo> levelInfo, int startLevel, int endLevel)

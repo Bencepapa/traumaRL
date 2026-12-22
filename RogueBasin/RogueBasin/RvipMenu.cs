@@ -183,6 +183,9 @@ namespace RogueBasin
                 if (currentTarget == player.LocationMap) return "You";
                 if (screen.CreatureToView != null) return screen.CreatureToView.SingleDescription;
                 if (screen.ItemToView != null) return screen.ItemToView.SingleItemDescription;
+                if (screen.FeatureToView is Features.Elevator elevator)
+                    return Game.Dungeon.DungeonInfo.LevelNaming.TryGetValue(elevator.DestLevel, out var destination)
+                        ? "Elevator to " + destination : "Elevator";
                 if (screen.FeatureToView is Features.StandardDecorativeFeature decoration) return decoration.ExamineName;
                 if (screen.FeatureToView != null) return screen.FeatureToView.Description;
                 var terrain = Game.Dungeon.Levels[player.LocationLevel].mapSquares[currentTarget.x, currentTarget.y].Terrain;
@@ -218,18 +221,47 @@ namespace RogueBasin
             {
                 if (inputState != InputState.Targetting || !currentTargetVisible) return "";
                 var monster = Screen.Instance.CreatureToView;
-                if (monster is Creatures.MaintBot)
-                    return "Maintenance bots start passive and roam the station. They do not pursue you.";
-                if (monster is Creatures.RotatingTurret)
-                    return "Stationary. It rotates in 45° steps even during combat and fires into its field of view. It does not turn to track you.";
                 if (monster == null && Screen.Instance.FeatureToView is Features.StandardDecorativeFeature decoration)
                     return decoration.IsBlocking
                         ? "Hard cover blocks movement. Between you and the enemy it reduces incoming damage more than soft cover."
                         : "You can walk through soft cover. Between you and the enemy it reduces incoming damage a little. Standing on it does not count.";
                 if (monster == null) return "";
-                if (monster.Charmed) return "This creature is currently charmed.";
-                if (monster.Passive) return "This creature is currently passive.";
-                return monster.CanMove() ? "This creature can move." : "This creature stays in place.";
+
+                var details = new List<string>();
+                if (monster.Charmed) details.Add("Currently charmed.");
+                else if (monster.Passive) details.Add("Currently passive.");
+
+                if (monster is Creatures.Camera)
+                    details.Add("Stationary security camera. It has no attack.");
+                else if (monster is Creatures.MaintBot)
+                    details.Add("Starts passive and roams the station. It does not pursue you.");
+                else if (monster is Creatures.ExplosiveBarrel)
+                    details.Add("Stationary. Explodes when destroyed.");
+                else if (monster is MonsterSimpleThrowingAI ranged)
+                {
+                    string range = ranged.ExamineAttackRange.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                    if (monster is Creatures.RollingBomb)
+                        details.Add("Detonates when it gets within " + range + " tiles.");
+                    else if (monster is Creatures.AlertBot)
+                        details.Add("Sounds an alarm from up to " + range + " tiles away.");
+                    else
+                    {
+                        string attack = ranged.ExamineAttack.TrimEnd('.', '!');
+                        details.Add(char.ToUpperInvariant(attack[0]) + attack.Substring(1) + ". Range: " + range + " tiles.");
+                    }
+
+                    if (monster is Creatures.RotatingTurret)
+                        details.Add("Stationary. Rotates in 45° steps and fires into its field of view. It does not turn to track you.");
+                }
+                else if (monster is MonsterFightAndRunAI)
+                    details.Add("Melee attack. It needs to get next to you.");
+
+                if (monster is MonsterFightAndRunAI fighter && fighter.CanOpenDoors())
+                    details.Add("Can open doors.");
+                if (!monster.CanMove() && !(monster is Creatures.RotatingTurret)
+                    && !(monster is Creatures.Camera) && !(monster is Creatures.ExplosiveBarrel))
+                    details.Add("Stays in place.");
+                return string.Join(" ", details);
             }
         }
 

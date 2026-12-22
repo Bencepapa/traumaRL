@@ -18,6 +18,9 @@ namespace RogueBasin
 
         protected abstract string GetWeaponName();
 
+        internal double ExamineAttackRange => GetMissileRange();
+        internal string ExamineAttack => GetWeaponName();
+
         /// <summary>
         /// Color of the projectile
         /// </summary>

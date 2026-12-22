@@ -2245,7 +2245,8 @@ namespace RogueBasin {
 
         private void DrawLocks(int levelToDraw, Dictionary<Location, List<Lock>> allLocks)
         {
-            var locksOnThisLevel = allLocks.Where(kv => kv.Key.Level == levelToDraw).SelectMany(kv => kv.Value);
+            var locksOnThisLevel = allLocks.Where(kv => kv.Key.Level == levelToDraw && kv.Value.Count > 0)
+                .Select(kv => kv.Value.FirstOrDefault(l => !l.IsOpen()) ?? kv.Value[0]);
 
             foreach (var thisLock in locksOnThisLevel)
             {
@@ -3356,7 +3357,13 @@ namespace RogueBasin {
             //Draw animation to animation layer
 
             //Calculate and draw the line overlay
+#if WEB
+            if (originCreature.LocationLevel == target.LocationLevel && originCreature.LocationMap != target.LocationMap)
+                MapRendererSDLDotNet.QueueBullet(Game.Dungeon, originCreature.LocationLevel,
+                    originCreature.LocationMap, target.LocationMap, color);
+#else
             DrawPathLine(TileLevel.Animations, originCreature.LocationMap, target.LocationMap, color, System.Drawing.Color.Black);
+#endif
 
             //Flash the target if they were damaged
             //Draw them in either case so that we overwrite the missile animation on the target square with the creature

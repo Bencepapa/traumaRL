@@ -14,6 +14,7 @@ namespace RogueBasin{
 		public static int Cols = 60, Rows = 45; //grows with the web Map window (Screen.RvipSetView)
 		public static int[] Cells = new int[Cols * Rows * CELL];
 		public static void Resize(int cols, int rows){ Cols = cols; Rows = rows; Cells = new int[cols * rows * CELL]; }
+		readonly List<string> targeting = new List<string>();
 		readonly List<(int x, int y, int rgb, string s)> texts = new List<(int, int, int, string)>();
 		static readonly Color transparent = Color.FromArgb(255, 0, 255);
 		static int Rgb(Color c){ return (c.R << 16) | (c.G << 8) | c.B; }
@@ -22,15 +23,19 @@ namespace RogueBasin{
 		public void RenderMap(TileEngine.TileMap map, Point off, Rectangle vp){
 			if(off.x >= map.Columns || off.y >= map.Rows) throw new Exception("Point outside map " + off);
 			int maxC = Math.Min(off.x + vp.Width - 1, map.Columns - 1), maxR = Math.Min(off.y + vp.Height - 1, map.Rows - 1);
-			foreach(TileEngine.TileLayer layer in map.Layer)
+			int layerIndex = 0;
+			foreach(TileEngine.TileLayer layer in map.Layer){
+				bool isTargeting = layerIndex++ == (int)Screen.TileLevel.TargettingUI;
 				for(int y = off.y; y <= maxR; y++)
 					for(int x = off.x; x <= maxC; x++){
 						TileEngine.TileCell c = layer.Rows[y].Columns[x];
 						if(c.TileID == -1) continue;
 						Color fg = Color.White, bg = transparent;
 						if(c.TileFlag is LibtcodColorFlags f){ fg = f.ForegroundColor; bg = f.BackgroundColor; }
-						DrawSprite(c.TileID, vp.X + (x - off.x), vp.Y + (y - off.y), fg, bg);
+						if(isTargeting) targeting.Add($"[{x - off.x},{y - off.y},{c.TileID},{Rgb(fg)},{(bg == transparent ? -1 : Rgb(bg))}]");
+						else DrawSprite(c.TileID, vp.X + (x - off.x), vp.Y + (y - off.y), fg, bg);
 					}
+			}
 		}
 		void DrawSprite(int id, int x, int y, Color fg, Color bg){
 			if(x < 0 || y < 0 || x >= Cols || y >= Rows) return;
@@ -46,11 +51,11 @@ namespace RogueBasin{
 		public void Setup(int width, int height){ Clear(); }
 		bool full; //a whole-screen view is up (movie, history, end screen): DrawFrame(clear) since the last Clear()
 		static readonly List<string> bullets = new List<string>();
-		internal static void QueueBullet(Dungeon dungeon, int level, Point start, Point end){
+		internal static void QueueBullet(Dungeon dungeon, int level, Point start, Point end, Color? color = null){
 			var shot = new StringBuilder("[").Append(level).Append(',').Append(start.x).Append(',').Append(start.y)
-				.Append(',').Append(end.x).Append(',').Append(end.y);
+				.Append(',').Append(end.x).Append(',').Append(end.y).Append(',').Append(Rgb(color ?? Color.FromArgb(0xFF, 0xF0, 0xB0)));
 			foreach(var p in Utility.GetPointsOnLine(start, end)){
-				if(p == start || p == end) continue;
+				if(p == start || p == end || !dungeon.Levels[level].mapSquares[p.x, p.y].InPlayerFOV) continue;
 				int cover = !Dungeon.IsTerrainWalkable(dungeon.GetTerrainAtPoint(level, p)) ? 2
 					: dungeon.FeatureAtSpace(level, p) is Feature feature && !feature.IsBlocking ? 1 : 0;
 				if(cover != 0) shot.Append(",[").Append(p.x).Append(',').Append(p.y).Append(',').Append(cover).Append(']');
@@ -157,6 +162,34 @@ namespace RogueBasin{
 					var origin = scr.RvipMapOrigin;
 					sb.Append(",\"mapOrigin\":[").Append(origin.x).Append(',').Append(origin.y).Append(',').Append(scr.LevelToDisplay).Append(']');
 					sb.Append(",\"aimMode\":").Append(Json(Game.Base.RvipAimMode));
+					var dungeon = Game.Dungeon;
+					var player = dungeon.Player;
+					int level = scr.LevelToDisplay;
+					var map = dungeon.Levels[level];
+					bool OnMap(Point p) => p.x >= origin.x && p.x < origin.x + m.Width
+						&& p.y >= origin.y && p.y < origin.y + m.Height && map.mapSquares[p.x, p.y].InPlayerFOV;
+					var marks = new Dictionary<Point, string>();
+					foreach(var item in dungeon.Items){
+						if(item.InInventory || item.LocationLevel != level || item.LocationMap == player.LocationMap || !OnMap(item.LocationMap)) continue;
+						var p = item.LocationMap;
+						marks[p] = $"[{p.x},{p.y},0,{Rgb(item.GetColour())}]";
+					}
+					foreach(var monster in dungeon.Monsters){
+						if(!monster.Alive || monster.LocationLevel != level || !OnMap(monster.LocationMap)) continue;
+						var p = monster.LocationMap;
+						marks.Remove(p);
+						if(!monster.Passive && !monster.Charmed)
+							marks[p] = $"[{p.x},{p.y},1,{Rgb(monster.RepresentationColor())}]";
+					}
+					if(marks.Count != 0) sb.Append(",\"mapMarks\":[").Append(string.Join(",", marks.Values)).Append(']');
+					if(targeting.Count != 0 && scr.Target != null){
+						if(scr.TargetType == TargettingType.Shotgun)
+							sb.Append(",\"shotgunRange\":").Append(scr.TargetRange);
+						sb.Append(",\"targetCells\":[").Append(string.Join(",", targeting)).Append(']');
+						sb.Append(",\"targetLine\":[").Append(player.LocationMap.x - origin.x).Append(',').Append(player.LocationMap.y - origin.y)
+							.Append(',').Append(scr.Target.x - origin.x).Append(',').Append(scr.Target.y - origin.y).Append(']');
+					}
+
 					string aimLabel = Game.Base.RvipAimLabel;
 					sb.Append(",\"canAim\":").Append(aimLabel.Length > 0 ? 1 : 0);
 					sb.Append(",\"aimLabel\":").Append(Json(aimLabel));
@@ -188,7 +221,7 @@ namespace RogueBasin{
 			}
 			return sb.Append('"').ToString();
 		}
-		public void Clear(){ Array.Clear(Cells, 0, Cells.Length); texts.Clear(); full = false; }
+		public void Clear(){ Array.Clear(Cells, 0, Cells.Length); texts.Clear(); targeting.Clear(); full = false; }
 		public void DrawFrame(int tlx, int tly, int width, int height, bool clear, Color color){
 			if(clear){ ClearRect(tlx, tly, width, height); full = true; }
 			for(int x = tlx + 1; x < tlx + width - 1; x++){ PutChar(x, tly, '-', color); PutChar(x, tly + height - 1, '-', color); }

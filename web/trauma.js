@@ -20,9 +20,11 @@ const SLOT = 48, NSLOT = 64, SPR = 16;   /* sheet sprite size: TraumaSprites.png
    The WM keeps the map's size like every window's (state.fs.map, 8..11); here it is a step:
    8 -> 16 px, 9 -> 32, 10 -> 48, 11 -> 64. */
 const MAPSTEP0 = 8, MAPSTEPS = 4;
-const touchZoomLevels = [1, 1.2, 1.5, 2, 3, 4];
-let touchZoom = 1;
-const mapCell = () => touchLayout ? Math.round(SPR * touchZoom) : SPR * (Math.max(0, Math.min(MAPSTEPS - 1, (wm && wm.zoomed('map') || MAPSTEP0) - MAPSTEP0)) + 1);
+const mapZoomLevels = [1, 1.2, 1.5, 2, 3, 4];
+let touchZoom = 1, desktopWheelZoom;
+const mapZoom = () => touchLayout ? touchZoom : desktopWheelZoom ??
+	(Math.max(0, Math.min(MAPSTEPS - 1, (wm?.zoomed('map') || MAPSTEP0) - MAPSTEP0)) + 1);
+const mapCell = () => Math.round(SPR * mapZoom());
 const portraitQuery = matchMedia('(orientation: portrait)');
 const touchLayout = new URLSearchParams(location.search).get('touch') === '1' || matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch-layout', touchLayout);
@@ -33,7 +35,7 @@ const DB = RvipApp.dir + '/files';
 const $ = id => document.getElementById(id);
 const hex = c => '#' + (c & 0xffffff).toString(16).padStart(6, '0');
 let worker, ring, db, scr = null, info = { texts: [] }, dirty = false, sheet, sheetData, ended = false;
-let onStored = null, wm = null, L = { wm: null, face: '', sound: false }, saveT = 0;
+let onStored = null, manualSaveTimer, wm = null, L = { wm: null, face: '', sound: false }, saveT = 0;
 const cache = new Map(), icons = new Map();
 
 const SAV = 'traumarl.sav';
@@ -49,7 +51,7 @@ const app = RvipApp({
 		onStored = () => { clearTimeout(t); onStored = null; done(); };
 		app.status('Saving the run…'); requestSave();
 	},
-	noSave: 'No saved run yet: the game saves when the tab is hidden or closed.',
+	noSave: 'No saved run yet. Use Save game from the command menu.',
 	helpText: 'Press ? in the game for its key help; Enter opens the command menu.'
 });
 
@@ -85,8 +87,27 @@ function tx(mode, f) {
 const putFile = (name, data) => tx('readwrite', s => s.put(data, name));
 const getFile = name => tx('readonly', s => s.get(name));
 const delFile = name => tx('readwrite', s => s.delete(name));
-/* the game saves only at its command prompt and only if time moved (C# RvipSave.Request) */
+/* The game queues a save until it reaches a safe map state. */
 function requestSave() { if (ring && app.running && !ended) sendKey('RvipSave', '', ''); }
+function showSaveConfirmation(message) {
+	app.status(message);
+	setTimeout(() => { if ($('status').textContent === message) app.status(''); }, 2500);
+}
+async function saveGame() {
+	if (manualSaveTimer || !app.running || ended || info.full || info.readLog || info.sceneLines) return;
+	if (info.menu || info.aimMode || info.followingRoute) sendKey('Escape', 'Escape', '');
+	if (!info.unsaved && await getFile(SAV).catch(() => null)) {
+		showSaveConfirmation('Game already saved.');
+		return;
+	}
+	app.status('Saving the run…');
+	manualSaveTimer = setTimeout(() => {
+		manualSaveTimer = null;
+		app.status('Save did not finish. Return to the map and try again.', true);
+	}, 20000);
+	requestSave();
+}
+
 function saveLayout(now) {
 	clearTimeout(saveT);
 	const w = () => putFile('web-layout.json', new TextEncoder().encode(JSON.stringify(L))).catch(() => {});
@@ -125,7 +146,22 @@ function onKey(e) {
 		setMessagesExpanded(true);
 		return;
 	}
+	if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && app.running) {
+		e.preventDefault();
+		if (!e.repeat) saveGame();
+		return;
+	}
 	if (!ring || !app.running || e.metaKey) return;
+	if (!e.ctrlKey && !e.altKey && info.menu?.title === 'Commands') {
+		const action = commandExtras(info.menu).find(({ letter, shortcut }) =>
+			e.key.toLowerCase() === letter || e.key.toLowerCase() === shortcut);
+		if (action) {
+			e.preventDefault();
+			if (!e.repeat) action.run();
+			return;
+		}
+	}
+
 	if (e.key === '?' && info.aimMode && info.targetDetails) {
 		e.preventDefault();
 		openTargetInfo();
@@ -172,10 +208,11 @@ function queueBulletEffects(shots) {
 	if (!shots || reduceMotion.matches) return;
 	const start = performance.now();
 	for (const [level, x, y, endX, endY, ...cover] of shots) {
+		const color = typeof cover[0] === 'number' ? hex(cover.shift()) : '#fff0b0';
 		const dx = endX - x, dy = endY - y;
 		const length = Math.hypot(dx, dy);
 		const travel = Math.min(450, 55 * length);
-		bulletEffects.push({ level, x, y, dx, dy, start, travel, cover: cover.map(([cx, cy, type]) => ({
+		bulletEffects.push({ level, x, y, dx, dy, start, travel, color, cover: cover.map(([cx, cy, type]) => ({
 			x: cx, y: cy, hard: type === 2,
 			delay: travel * Math.max(0, Math.min(1, ((cx - x) * dx + (cy - y) * dy) / (length * length))),
 			particles: Array.from({ length: type === 2 ? 10 : 7 }, () => {
@@ -204,7 +241,7 @@ function drawBulletEffects(g, cell, map) {
 		if (age < shot.travel + 70) {
 			const head = Math.min(1, age / shot.travel);
 			const tail = Math.max(0, (age - 70) / shot.travel);
-			g.strokeStyle = '#fff0b0';
+			g.strokeStyle = shot.color;
 			g.globalAlpha = Math.min(1, (shot.travel + 70 - age) / 70);
 			g.lineWidth = Math.max(1, cell / 12);
 			g.beginPath();
@@ -228,6 +265,75 @@ function drawBulletEffects(g, cell, map) {
 	}
 	g.globalAlpha = 1;
 	if (active) redraw();
+}
+
+const continuousLines = () => L.continuousLines !== false;
+const mapMarkers = () => L.mapMarkers === true;
+
+function drawMapAnnotations(g, cell, map) {
+	const [ox, oy] = map.origin;
+	const left = map.offsetX * cell, top = map.offsetY * cell;
+	if (mapMarkers()) {
+		const pixel = Math.max(1, Math.round(cell / SPR));
+		for (const [x, y, threat, rgb] of info.mapMarks || []) {
+			const bx = left + (x - ox + 1) * cell - pixel * 4;
+			const by = top + (y - oy + 1) * cell - pixel * 6;
+			g.fillStyle = '#000';
+			g.fillRect(bx - pixel, by - pixel, pixel * 5, pixel * 7);
+			g.fillStyle = hex(rgb);
+			if (threat) {
+				g.fillRect(bx + pixel, by, pixel, pixel * 3);
+				g.fillRect(bx + pixel, by + pixel * 4, pixel, pixel);
+			} else {
+				g.fillRect(bx, by + pixel * 2, pixel * 3, pixel);
+				g.fillRect(bx + pixel, by + pixel, pixel, pixel * 3);
+			}
+		}
+	}
+	const cells = info.targetCells;
+	if (!cells?.length) return;
+	const [sx, sy, tx, ty] = info.targetLine;
+	if (!continuousLines()) {
+		for (const [x, y, id, fg, bg] of cells) g.drawImage(sprite(id, fg, bg), left + x * cell, top + y * cell, cell, cell);
+		return;
+	}
+	const color = info.aimMode === 'inspect' ? '#87d7ff' : info.canAim ? '#ff5f5f' : '#bcbcbc';
+	g.save();
+	g.beginPath();
+	g.rect(left, top, map.mapWidth * cell, map.mapHeight * cell);
+	g.clip();
+	g.fillStyle = color;
+	g.strokeStyle = color;
+	if (info.shotgunRange) {
+		const pixel = Math.max(1, Math.round(cell / SPR));
+		g.lineWidth = pixel;
+		for (const [x, y] of cells) {
+			if (x === sx && y === sy) continue;
+			const distance = Math.floor(Math.hypot(x - sx, y - sy));
+			const strength = Math.max(1, Math.ceil(3 * (1 - distance / info.shotgunRange)));
+			const px = left + x * cell, py = top + y * cell;
+			g.globalAlpha = .12 + strength * .09;
+			g.fillRect(px + pixel, py + pixel, cell - 2 * pixel, cell - 2 * pixel);
+			g.globalAlpha = .25 + strength * .12;
+			g.strokeRect(px + pixel + .5, py + pixel + .5, cell - 2 * pixel - 1, cell - 2 * pixel - 1);
+			g.globalAlpha = .9;
+			const dotsLeft = px + Math.round((cell - (2 * strength - 1) * pixel) / 2);
+			for (let dot = 0; dot < strength; dot++)
+				g.fillRect(dotsLeft + dot * 2 * pixel, py + cell - 4 * pixel, pixel, pixel);
+		}
+	} else {
+		g.globalAlpha = .23;
+		for (const [x, y] of cells) g.fillRect(left + x * cell, top + y * cell, cell, cell);
+	}
+	g.globalAlpha = info.shotgunRange ? .55 : .85;
+	g.lineWidth = Math.max(1, cell / 14);
+	g.beginPath();
+	g.moveTo(left + (sx + .5) * cell, top + (sy + .5) * cell);
+	g.lineTo(left + (tx + .5) * cell, top + (ty + .5) * cell);
+	g.stroke();
+	g.globalAlpha = .95;
+	g.strokeRect(left + tx * cell + 1, top + ty * cell + 1, cell - 2, cell - 2);
+	g.restore();
 }
 
 /* ---------- map (the only canvas) ---------- */
@@ -282,7 +388,10 @@ function draw() {
 		if (y < y0 || y >= y0 + h || x < x0 || x >= x0 + w) continue;
 		g.fillStyle = hex(rgb); g.fillText(s, (x - x0) * cell, (y - y0) * cell - cell / SPR);
 	}
-	if (drawnMap && bulletEffects.length) drawBulletEffects(g, cell, drawnMap);
+	if (drawnMap) {
+		drawMapAnnotations(g, cell, drawnMap);
+		if (bulletEffects.length) drawBulletEffects(g, cell, drawnMap);
+	}
 	/* the game centres its own viewport on the hero: the page centres that viewport in the window
 	   (scrolls it when the window is smaller, clamped at the edges) */
 	const width = cv.width * scale, height = cv.height * scale;
@@ -302,6 +411,15 @@ function mapViewSize(body, cell) {
 	return [Math.max(5, Math.floor(body.clientWidth / cell)), Math.max(5, Math.floor(body.clientHeight / cell))];
 }
 function redraw() { if (!dirty) { dirty = true; requestAnimationFrame(draw); } }
+function cameraAt(anchor, cursor) {
+	const body = $('map'), rect = body.getBoundingClientRect(), cell = mapCell();
+	const [w, h] = !touchLayout && wm.mode() === 'single' ? [37, 27] : mapViewSize(body, cell);
+	const left = rect.left + (body.clientWidth - w * cell) / 2;
+	const top = rect.top + (body.clientHeight - h * cell) / 2;
+	const x = Math.round(anchor.x - (cursor.x - left) / cell);
+	const y = Math.round(anchor.y - (cursor.y - top) / cell);
+	return { size: w + ',' + h, position: [w, h, x, y, anchor.level].join(',') };
+}
 
 
 /* ---------- touch input ---------- */
@@ -343,8 +461,40 @@ function setupTouch() {
 		});
 	}
 	const canvas = $('map').querySelector('canvas');
+	let wheelDelta = 0;
+	$('map').addEventListener('wheel', event => {
+		const frame = drawnMap;
+		if (!frame || info.full || info.menu || ended || event.ctrlKey || event.metaKey
+			|| !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+		event.preventDefault();
+		const direction = Math.sign(event.deltaY);
+		if (Math.sign(wheelDelta) !== direction) wheelDelta = 0;
+		wheelDelta += event.deltaMode === 0 ? event.deltaY : direction * 40;
+		if (Math.abs(wheelDelta) < 40) return;
+		wheelDelta = 0;
+
+		const step = mapZoomLevels.indexOf(mapZoom());
+		const zoom = mapZoomLevels[step - direction];
+		if (!zoom) return;
+		const rect = canvas.getBoundingClientRect();
+		const [ox, oy, level] = frame.origin;
+		const anchor = {
+			level,
+			x: ox + (event.clientX - rect.left) * frame.w / rect.width - frame.offsetX,
+			y: oy + (event.clientY - rect.top) * frame.h / rect.height - frame.offsetY
+		};
+		if (touchLayout) touchZoom = zoom;
+		else desktopWheelZoom = zoom;
+		if (touchLayout || wm.mode() !== 'single') {
+			const camera = cameraAt(anchor, { x: event.clientX, y: event.clientY });
+			lastView = camera.size;
+			sendKey('RvipCamera', camera.position, '');
+		}
+		redraw();
+	}, { passive: false });
 	const pointers = new Map();
 	const tapSlop = 8, zoomThreshold = 1.24;
+	let mousePan = null;
 	let gesture = null, hadSecondPointer = false, tapStart = null;
 	let dragOrigin = null, dragKey = 0, dragTimer;
 	const stopDrag = () => { clearTimeout(dragTimer); dragTimer = null; dragKey = 0; };
@@ -365,7 +515,22 @@ function setupTouch() {
 	}
 
 	canvas.addEventListener('pointerdown', event => {
-		if (event.button !== 0 || !drawnMap || info.full || info.menu || ended) return;
+		if (!drawnMap || info.full || info.menu || ended) return;
+		if (event.pointerType === 'mouse' && (event.button === 1 || event.button === 2)) {
+			event.preventDefault();
+			if (mousePan || pointers.size) return;
+			const rect = canvas.getBoundingClientRect();
+			const [ox, oy, level] = drawnMap.origin;
+			mousePan = {
+				id: event.pointerId, level, last: '',
+				startX: event.clientX, startY: event.clientY,
+				x: ox + (event.clientX - rect.left) * drawnMap.w / rect.width - drawnMap.offsetX,
+				y: oy + (event.clientY - rect.top) * drawnMap.h / rect.height - drawnMap.offsetY
+			};
+			canvas.setPointerCapture(event.pointerId);
+			return;
+		}
+		if (event.button !== 0 || mousePan) return;
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		canvas.setPointerCapture(event.pointerId);
 		if (pointers.size === 1) tapStart = dragOrigin = pointers.get(event.pointerId);
@@ -384,6 +549,16 @@ function setupTouch() {
 	});
 
 	canvas.addEventListener('pointermove', event => {
+		if (mousePan?.id === event.pointerId) {
+			if (info.full || info.menu || info.mapOrigin?.[2] !== mousePan.level
+				|| (!mousePan.last && Math.hypot(event.clientX - mousePan.startX, event.clientY - mousePan.startY) < 3)) return;
+			const camera = cameraAt(mousePan, { x: event.clientX, y: event.clientY });
+			if (camera.position === mousePan.last) return;
+			mousePan.last = camera.position;
+			lastView = camera.size;
+			sendKey('RvipCamera', camera.position, '');
+			return;
+		}
 		if (!pointers.has(event.pointerId)) return;
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		if (tapStart && Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) > tapSlop) tapStart = null;
@@ -403,28 +578,23 @@ function setupTouch() {
 
 		const mid = midpoint();
 		const previousZoom = touchZoom;
-		const step = touchZoomLevels.indexOf(touchZoom);
-		if (mid.span >= gesture.stepSpan * zoomThreshold && step < touchZoomLevels.length - 1) touchZoom = touchZoomLevels[step + 1];
-		else if (mid.span <= gesture.stepSpan / zoomThreshold && step > 0) touchZoom = touchZoomLevels[step - 1];
+		const step = mapZoomLevels.indexOf(touchZoom);
+		if (mid.span >= gesture.stepSpan * zoomThreshold && step < mapZoomLevels.length - 1) touchZoom = mapZoomLevels[step + 1];
+		else if (mid.span <= gesture.stepSpan / zoomThreshold && step > 0) touchZoom = mapZoomLevels[step - 1];
 		if (touchZoom !== previousZoom) gesture.stepSpan = Math.max(mid.span, 1);
 
 		if (!gesture.last && touchZoom === previousZoom
 			&& Math.hypot(mid.x - gesture.mid.x, mid.y - gesture.mid.y) < tapSlop) return;
-		const body = $('map'), rect = body.getBoundingClientRect(), cell = mapCell();
-		const [w, h] = mapViewSize(body, cell);
-		const left = rect.left + (body.clientWidth - w * cell) / 2;
-		const top = rect.top + (body.clientHeight - h * cell) / 2;
-		const x = Math.round(gesture.x - (mid.x - left) / cell);
-		const y = Math.round(gesture.y - (mid.y - top) / cell);
-		const camera = [w, h, x, y, gesture.level].join(',');
-		if (camera === gesture.last) return;
-		gesture.last = camera;
-		lastView = w + ',' + h;
-		sendKey('RvipCamera', camera, '');
+		const camera = cameraAt(gesture, mid);
+		if (camera.position === gesture.last) return;
+		gesture.last = camera.position;
+		lastView = camera.size;
+		sendKey('RvipCamera', camera.position, '');
 		redraw();
 	});
 
 	function endPointer(event) {
+		if (mousePan?.id === event.pointerId) { mousePan = null; return; }
 		if (!pointers.delete(event.pointerId)) return;
 		const isTap = event.type === 'pointerup' && !hadSecondPointer && tapStart
 			&& Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) <= tapSlop;
@@ -441,6 +611,8 @@ function setupTouch() {
 		const [x, y, level] = frame.origin;
 		sendKey('RvipTap', [frame.aim || 'move', level, x + col, y + row].join(':'), '');
 	}
+	canvas.addEventListener('contextmenu', event => { if (drawnMap && !info.full) event.preventDefault(); });
+	canvas.addEventListener('auxclick', event => { if (event.button === 1) event.preventDefault(); });
 	canvas.addEventListener('pointerup', endPointer);
 	canvas.addEventListener('pointercancel', endPointer);
 	canvas.addEventListener('lostpointercapture', endPointer);
@@ -478,7 +650,9 @@ function updateTouch(i) {
 	const click = touchLayout ? 'Tap' : 'Click';
 	const teachHelp = touchLayout && atMap && !L.helpTipSeen && !i.followingRoute && !i.route?.length;
 	if (teachHelp && !helpTipTimer) helpTipTimer = setTimeout(finishHelpTip, 9000);
-	const help = touchLayout && aiming ? (i.aimLabel === 'Throw'
+	const shotgunTip = aiming && continuousLines() && i.shotgunRange;
+	const help = shotgunTip ? 'Shotgun spread. More dots indicate stronger damage at closer range.'
+		: touchLayout && aiming ? (i.aimLabel === 'Throw'
 		? 'Tap a tile to aim the throw. Tap it again or press Throw.'
 		: 'Tap a target to select it. Tap it again or press Fire to shoot.')
 		: touchLayout && inspecting ? 'Tap a tile to examine it.'
@@ -719,6 +893,17 @@ function inventory(rows) {
 		el.append(d);
 	}
 }
+function commandExtras(m) {
+	const count = m.rows.filter(([, , , , heading]) => !heading).length;
+	return [
+		{ letter: String.fromCharCode(97 + count), label: 'Settings', shortcut: 's', keyLabel: '(s)', run: () => {
+			sendKey('Escape', 'Escape', '');
+			openSettings();
+		} },
+		{ letter: String.fromCharCode(98 + count), label: 'Save game', keyLabel: '(Ctrl+S)', run: saveGame }
+	];
+}
+
 function menu(m) {
 	const box = $('menu');
 	if (!m) { box.hidden = true; return; }
@@ -738,15 +923,17 @@ function menu(m) {
 		}
 		box.append(d);
 	});
-	if (touchLayout && m.title === 'Commands') {
-		const settings = document.createElement('button');
-		settings.className = 'row';
-		settings.textContent = 'Settings';
-		settings.onclick = () => {
-			sendKey('Escape', 'Escape', '');
-			openSettings();
-		};
-		box.append(settings);
+	if (m.title === 'Commands') {
+		for (const { letter, label, keyLabel, run } of commandExtras(m)) {
+			const row = document.createElement('button');
+			row.type = 'button';
+			row.className = 'row command-extra';
+			const key = document.createElement('span');
+			key.className = 'key'; key.textContent = keyLabel;
+			row.append(letter + ') ' + label, key);
+			row.onclick = run;
+			box.append(row);
+		}
 	}
 	addAsciiFrame(box);
 	box.hidden = false;
@@ -896,13 +1083,22 @@ function applyAppearance() {
 	document.body.classList.toggle('classic-font', L.uiFont === 'classic');
 	redraw();
 }
+function syncMapAppearance() {
+	const classic = !continuousLines() && !mapMarkers() && L.uiBorders === 'ascii' && L.uiFont === 'classic';
+	const graphics = continuousLines() && !mapMarkers() && L.uiBorders !== 'ascii' && L.uiFont !== 'classic';
+	$('map-presentation').value = classic ? 'xterm' : graphics ? 'graphics' : 'custom';
+	$('continuous-lines').checked = continuousLines();
+	$('mapMarkers').checked = mapMarkers();
+	$('appearance-borders').value = L.uiBorders || 'native';
+	$('appearance-font').value = L.uiFont || 'native';
+}
+
 function openSettings() {
+	syncMapAppearance();
 	$('touch-sound').checked = L.sound;
 	$('touch-zoom').value = touchZoom;
 	$('touch-fullscreen').hidden = !document.fullscreenEnabled;
 	$('touch-fullscreen').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
-	$('appearance-borders').value = L.uiBorders || 'native';
-	$('appearance-font').value = L.uiFont || 'native';
 	$('touch-settings').showModal();
 }
 
@@ -920,7 +1116,8 @@ async function makeWM() {
 	try {
 		const d = await getFile('web-layout.json');
 		if (d) { const s = JSON.parse(new TextDecoder().decode(d)); L = { wm: s.wm || null, face: s.face || '', sound: !!s.sound, name: s.name,
-			uiBorders: s.uiBorders, uiFont: s.uiFont, helpTipSeen: !!s.helpTipSeen }; }
+			uiBorders: s.uiBorders, uiFont: s.uiFont, helpTipSeen: !!s.helpTipSeen,
+			continuousLines: s.continuousLines ?? (s.aimLine !== false && s.inspectLine !== false), mapMarkers: s.mapMarkers }; }
 	} catch (_) { }
 	applyAppearance();
 	if (upstreamSite) loadFace(L.face);
@@ -933,10 +1130,10 @@ async function makeWM() {
 		state: touchLayout ? null : L.wm,
 		save: st => { if (!touchLayout) { L.wm = st; saveLayout(); } },
 		layout: () => { redraw(); if (info.menu) menu(info.menu); },
-		zoom: { map: () => redraw() },
+		zoom: { map: () => { desktopWheelZoom = undefined; redraw(); } },
 		size: { map: () => MAPSTEP0 },
 		fontMax: { map: MAPSTEP0 + MAPSTEPS - 1 },
-		onReset: () => { L.wm = wm.state(); saveLayout(); redraw(); }
+		onReset: () => { desktopWheelZoom = undefined; L.wm = wm.state(); saveLayout(); redraw(); }
 	});
 	wm.apply();
 }
@@ -954,6 +1151,17 @@ function bar() {
 	};
 	document.querySelectorAll('.win, #read-log, #touch-settings, #target-info, #help .panel, #overlay .card').forEach(addAsciiFrame);
 	$('btn-settings').onclick = openSettings;
+	const saveMapAppearance = () => { syncMapAppearance(); applyAppearance(); updateTouch(info); saveLayout(true); };
+	$('map-presentation').onchange = e => {
+		const graphics = e.currentTarget.value === 'graphics';
+		L.continuousLines = graphics;
+		L.mapMarkers = false;
+		L.uiBorders = graphics ? 'native' : 'ascii';
+		L.uiFont = graphics ? 'native' : 'classic';
+		saveMapAppearance();
+	};
+	$('continuous-lines').onchange = e => { L.continuousLines = e.currentTarget.checked; saveMapAppearance(); };
+	$('mapMarkers').onchange = e => { L.mapMarkers = e.currentTarget.checked; saveMapAppearance(); };
 	$('touch-zoom').onchange = e => {
 		touchZoom = Number(e.currentTarget.value);
 		redraw();
@@ -967,8 +1175,8 @@ function bar() {
 			app.status('Fullscreen is unavailable in this browser.');
 		}
 	};
-	$('appearance-borders').onchange = e => { L.uiBorders = e.currentTarget.value; applyAppearance(); saveLayout(true); };
-	$('appearance-font').onchange = e => { L.uiFont = e.currentTarget.value; applyAppearance(); saveLayout(true); };
+	$('appearance-borders').onchange = e => { L.uiBorders = e.currentTarget.value; saveMapAppearance(); };
+	$('appearance-font').onchange = e => { L.uiFont = e.currentTarget.value; saveMapAppearance(); };
 	$('touch-scene').onclick = () => sendKey('Enter', 'Enter', '');
 	$('touch-sound').onchange = e => {
 		$('chk-sound').checked = e.currentTarget.checked;
@@ -1040,7 +1248,16 @@ async function main() {
 		}
 		else if (m.t === 'started') app.status(sav ? 'Loading the saved run…' : 'Generating the station…');
 		else if (m.t === 'crash') { app.crashed(new Error(m.msg.split('\n')[0])); console.error(m.msg); }
-		else if (m.t === 'store') putFile(m.name, m.data).then(() => { app.status(''); if (onStored) onStored(); }).catch(err => app.status('Saving to browser storage (IndexedDB) failed: ' + err, true));
+		else if (m.t === 'store') putFile(m.name, m.data).then(() => {
+			if (manualSaveTimer && m.name === SAV) {
+				clearTimeout(manualSaveTimer); manualSaveTimer = null;
+				showSaveConfirmation('Game saved.');
+			} else app.status('');
+			if (onStored) onStored();
+		}).catch(err => {
+			if (m.name === SAV) { clearTimeout(manualSaveTimer); manualSaveTimer = null; }
+			app.status('Saving to browser storage (IndexedDB) failed: ' + err, true);
+		});
 		else if (m.t === 'beacon') { if (upstreamSite) RvipWM.report(m.q); }
 		else if (m.t === 'sound') { if (L.sound) RVIPSound.play([m.name], 0.5); }
 		else if (m.t === 'delete') delFile(m.name).catch(() => {});
@@ -1056,6 +1273,7 @@ async function main() {
 	window.addEventListener('keydown', onKey);
 	setInterval(requestSave, 300000);   /* timed autosave (the game skips it unless time moved) */
 	document.addEventListener('visibilitychange', () => { if (document.hidden) requestSave(); });
+	window.addEventListener('blur', () => { if (info.unsaved) requestSave(); });
 	window.addEventListener('beforeunload', e => {
 		if (!app.running || ended || !info.unsaved) return;
 		requestSave(); app.status('Saving the run…');

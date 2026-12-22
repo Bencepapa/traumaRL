@@ -28,6 +28,7 @@ namespace RogueBasin.Features
 
             RvipInput.Sound("elevator"); //RVIP 6
             dungeon.MovePCAbsolute(destLevel, destLocation);
+            RvipSave.Queue();
 
             return true;
         }

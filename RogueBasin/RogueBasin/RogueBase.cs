@@ -161,6 +161,7 @@ namespace RogueBasin
             }
 
             Screen.Instance.Update(args.TicksElapsed);
+            RvipSave.TryPending();
         }
 
         private void KeyboardEventHandler(object sender, KeyboardEventArgs args)

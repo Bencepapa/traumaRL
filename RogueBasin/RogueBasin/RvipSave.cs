@@ -37,9 +37,9 @@ namespace RogueBasin
             return new BinaryFormatter { SurrogateSelector = new RvipSurrogateSelector() };
         }
 
-        public static void Save()
+        static bool Save()
         {
-            if (!Enabled) return;
+            if (!Enabled) return false;
             string tmp = File + ".tmp";
             try
             {
@@ -47,11 +47,13 @@ namespace RogueBasin
                     Formatter().Serialize(f, new object[] { Game.Dungeon, Game.MessageQueue, Game.Random });
                 System.IO.File.Move(tmp, File, true);
                 RvipInput.Backend.FileChanged(File);
+                return true;
             }
             catch (Exception e)
             {
                 Console.WriteLine("RVIP save failed: " + e);
                 try { System.IO.File.Delete(tmp); } catch { }
+                return false;
             }
         }
 
@@ -59,16 +61,20 @@ namespace RogueBasin
         {
             try
             {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
                 object[] g;
                 Pending.Clear();
                 using (var f = System.IO.File.OpenRead(File))
                     g = (object[])Formatter().Deserialize(f);
+                long deserializeMs = timer.ElapsedMilliseconds;
                 foreach (var a in Pending) a();
                 Pending.Clear();
+                Console.WriteLine($"RVIP restored save: deserialize {deserializeMs} ms, fixups {timer.ElapsedMilliseconds - deserializeMs} ms");
                 Game.Dungeon = (Dungeon)g[0];
                 Game.MessageQueue = (MessageQueue)g[1];
                 Game.Random = (Random)g[2];
                 savedClock = Game.Dungeon.WorldClock;
+                savedLevel = Game.Dungeon.Player.LocationLevel;
                 return true;
             }
             catch (Exception e)
@@ -94,19 +100,40 @@ namespace RogueBasin
             RvipInput.Backend.FileChanged(File);
         }
 
-        /// The page asks (tab hidden / closed): save only at a safe point.
-        /// Only when time moved since the last save.
-        static long savedClock = -1; static bool over;
-        /// The run moved on since the last save (the page warns before unload).
-        public static bool Unsaved { get { try { return Enabled && !over && Game.Dungeon.Player != null && !Game.Dungeon.PlayerDeathOccured && Game.Dungeon.WorldClock != savedClock; } catch { return false; } } }
+        static long savedClock = -1;
+        static int savedLevel = -1;
+        static bool over, pending;
+        static bool HasChanges => Game.Dungeon.WorldClock != savedClock
+            || Game.Dungeon.Player.LocationLevel != savedLevel;
+
+        public static bool Unsaved
+        {
+            get
+            {
+                try { return Enabled && !over && Game.Dungeon.Player != null && !Game.Dungeon.PlayerDeathOccured && HasChanges; }
+                catch { return false; }
+            }
+        }
+
+        // A request made mid-turn or while a menu is open waits for the next safe map frame.
+        internal static void Queue() { if (Enabled && !over) pending = true; }
+
         public static void Request()
         {
-            if (Game.Base == null || !Game.Base.RvipCanSave || Game.Dungeon.PlayerDeathOccured) return;
-            if (Game.Dungeon.WorldClock == savedClock && Exists) return;
+            Queue();
+            TryPending();
+        }
+
+        internal static void TryPending()
+        {
+            if (!pending || over || Game.Base == null || !Game.Base.RvipCanSave || Game.Dungeon.PlayerDeathOccured) return;
+            pending = false;
+            if (!HasChanges && Exists) return;
             var t = System.Diagnostics.Stopwatch.StartNew();
-            Save();
+            if (!Save()) return;
             savedClock = Game.Dungeon.WorldClock;
-            Screen.Instance.NeedsUpdate = true; //present again: the page learns "unsaved" is off
+            savedLevel = Game.Dungeon.Player.LocationLevel;
+            Screen.Instance.NeedsUpdate = true;
             Console.WriteLine("RVIP saved in " + t.ElapsedMilliseconds + " ms");
         }
     }

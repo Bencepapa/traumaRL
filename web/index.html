@@ -56,6 +56,7 @@
 		font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre; padding: 0 1ch; color: #ccc; }
 	#menu .title { color: #fff; text-align: center; }
 	#menu .row { cursor: pointer; display: flex; }
+	#menu .command-extra { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 	#menu .row .key { margin-left: auto; padding-left: 2ch; color: #889; }
 	#menu .cur { background: #334; }
 	#menu[hidden], #overlay[hidden], #help[hidden], #status[hidden], #game[hidden] { display: none; }
@@ -198,7 +199,7 @@
 	#touch-scene[hidden] { display: none; }
 	#touch-scene { position: absolute; z-index: 8; inset: 0 0 var(--touch-actions); background: #000c; display: grid; place-items: center; }
 	#touch-scene canvas { max-width: 100%; max-height: 100%; image-rendering: pixelated; }
-	#touch-settings { width: min(94vw, 360px); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+	#touch-settings { width: min(94vw, 360px); max-height: 90dvh; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 	#touch-settings form { display: grid; gap: 8px; }
 	#touch-settings button, #touch-settings label { min-height: 44px; }
 	#touch-settings label { display: flex; align-items: center; gap: 8px; }
@@ -293,8 +294,14 @@
 		<h2 id="touch-settings-title">Settings</h2>
 		<label class="appearance-option">Map zoom <select id="touch-zoom"><option value="1">1×</option><option value="1.2">1.2×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
 		<button type="button" id="touch-fullscreen" hidden>Fullscreen</button>
-		<label class="appearance-option">Borders <select id="appearance-borders"><option value="native">Thin gray</option><option value="ascii">Classic ASCII</option></select></label>
-		<label class="appearance-option">Font <select id="appearance-font"><option value="native">Readable</option><option value="classic">Original Alexis</option></select></label>
+		<label class="appearance-option">Graphics style <select id="map-presentation"><option value="graphics">Graphics</option><option value="xterm">Xterm</option><option value="custom" disabled>Custom</option></select></label>
+		<details>
+			<summary>Advanced graphics</summary>
+			<label><input type="checkbox" id="continuous-lines"> Continuous aim and examine lines</label>
+			<label><input type="checkbox" id="mapMarkers"> Pickup and threat markers</label>
+			<label class="appearance-option">Borders <select id="appearance-borders"><option value="native">Thin gray</option><option value="ascii">Classic ASCII</option></select></label>
+			<label class="appearance-option">Font <select id="appearance-font"><option value="native">Readable</option><option value="classic">Original Alexis</option></select></label>
+		</details>
 		<label><input type="checkbox" id="touch-sound"> Sound effects</label>
 		<button type="button" data-action="btn-help">Help</button>
 		<button type="button" data-action="btn-export">Export save</button>

@@ -63,12 +63,14 @@ TIPS = '''<ul>
 </ul>'''
 
 TOUCH = '''<ul>
-<li><strong>Move.</strong> Tap a neighboring tile for one step. Drag in any of eight directions and hold to keep stepping. Drag with two fingers to pan the map, or pinch to zoom in steps (1×, 1.2×, 1.5×, 2×, 3×, 4×). Map zoom and fullscreen are also available in Settings when supported.</li>
+<li><strong>Move.</strong> Tap a neighboring tile for one step. Drag in any of eight directions and hold to keep stepping. Drag with two fingers to pan the map, or pinch to zoom in steps (1×, 1.2×, 1.5×, 2×, 3×, 4×). Scroll over the map to zoom, or drag with the middle or right mouse button to pan. Map zoom and fullscreen are available in Settings when supported.</li>
 <li><strong>Follow a route.</strong> Tap a known distant tile to preview the blue route. Tap the destination again to walk. The walk stops when an enemy comes into view or you tap again. You stop next to a known exit or a visible stationary target. Tap it again to use the exit or attack the target.</li>
-<li><strong>Fight and examine.</strong> Tap an equipment icon to equip it. For a grenade, press <em>Throw</em>, select a tile, then press <em>Throw</em> again. For a gun, tap its icon again or press <em>Fire</em> to aim. Tap a different enemy to select it. Press <em>Fire</em> or tap the equipped gun or selected enemy to shoot. Tap the magnifier, then a tile, to examine it.</li>
+<li><strong>Fight and examine.</strong> Tap an equipment icon to equip it. For a grenade, press <em>Throw</em>, select a tile, then press <em>Throw</em> again. For a gun, tap its icon again or press <em>Fire</em> to aim. Tap a different enemy to select it. Press <em>Fire</em> or tap the equipped gun or selected enemy to shoot. Tap the magnifier, then a tile, to examine it. Examine an elevator to see its destination.</li>
 <li><strong>Get help in place.</strong> Tap a stat such as HP, energy, Attk, or dodge for an explanation. Hold a weapon or wetware icon to learn what it does. A short tap equips a weapon or toggles wetware. The <kbd>?</kbd> beside a selected creature or piece of cover opens more information.</li>
+<li><strong>Map display.</strong> Graphics uses a continuous line for aim and examine and highlights affected tiles. Xterm uses the classic targeting glyphs. Advanced graphics can override lines, borders, and font, or enable pickup (+) and threat (!) markers.</li>
 <li><strong>Read messages and logs.</strong> Tap the message strip to expand or collapse it. Open collected logs and key cards from <em>Menu → Read logs</em> and <em>Menu → Key cards</em>. Tap the log to dismiss it.</li>
-<li><strong>Settings.</strong> Open <em>Menu → Settings</em> for sound, save import and export, and independent choices for the readable or original font and thin gray or ASCII borders.</li>
+<li><strong>Save.</strong> Choose <em>Menu → Save game</em> or press <kbd>Ctrl+S</kbd> and wait for confirmation. The game also saves after an elevator trip and requests a save when the tab loses focus or is hidden. Use Export save to carry the run to another browser or device.</li>
+<li><strong>Settings.</strong> Open <em>Menu → Settings</em> for graphics, sound, and save import and export.</li>
 </ul>'''
 
 WEB = '''<h3>Desktop layout</h3><ul>

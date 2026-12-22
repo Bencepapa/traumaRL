@@ -10,7 +10,7 @@
 
 ## Presentation
 
-- Use the [current color inventory](COLOR-PALETTE.md) to prototype distinct map markers for threats, passive devices and pickups. Preserve the level palettes and the keycard-to-lock color match. Follow the original contrast hierarchy with dark walls, consistent muted cover and brighter interactive objects.
+- Compare the optional pickup and active-threat markers against the [current color inventory](COLOR-PALETTE.md). Passive devices have no marker. Preserve the level palettes and the keycard-to-lock color match. Follow the original contrast hierarchy with dark walls, consistent muted cover and brighter interactive objects.
 
 - Prototype optional connected walls as a renderer setting. Keep doors and locks distinct and compare readability in corridors and rooms at each zoom level.
 - Pistol and rifle shots now have a moving trace and distinct soft and hard cover particles, with dust fading over 1.6 seconds. Extend the effect to shotgun spread and laser fire.
@@ -24,7 +24,7 @@
 
 ## Later gameplay experiments
 
-- Compare room templates with fixed or weighted decoration positions against the current procedural placement.
+- Playtest the Medical room layouts with grouped furniture and open paths before extending structured decoration placement to other levels.
 - Add context to the expanded event log where a special room, level or event warrants it.
 - Prototype destructible cover and selected walls only with a check that critical lock-and-key routes remain solvable.
 - Revisit scoring, enemy variety, floor tiles and balancing after a complete playthrough.

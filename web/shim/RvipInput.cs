@@ -85,7 +85,7 @@ namespace RogueBasin{
 						Screen.Instance?.RvipSetCamera(w, h, x, y, level);
 					continue;
 				}
-				if(p[0] == "RvipSave"){ if(InMainLoop) RvipSave.Request(); continue; } //the page asks (tab hidden / closed)
+				if(p[0] == "RvipSave"){ if(InMainLoop) RvipSave.Request(); else RvipSave.Queue(); continue; }
 				if((p[0] == "RvipTap" || p[0] == "RvipAim" || p[0] == "RvipEquip") && !InMainLoop) continue;
 				var k = new RvipKey{ Code = p[0], KeyName = p[1], Shift = p[2].Contains('s'), Ctrl = p[2].Contains('c'), Alt = p[2].Contains('a') };
 				if(k.Code == "ShiftLeft" || k.Code == "ShiftRight" || k.Code.StartsWith("Control") || k.Code.StartsWith("Alt") || k.Code.StartsWith("Meta")) continue;
