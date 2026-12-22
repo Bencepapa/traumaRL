@@ -75,9 +75,10 @@ namespace RogueBasin{
 			|| t == MapTerrain.ClosedLock || t == MapTerrain.OpenLock;
 		static string Architecture(Map map, Point origin, Rectangle viewport, bool reveal)
 		{
-			bool Known(int x, int y) => x >= 0 && x < map.width && y >= 0 && y < map.height
+			bool InBounds(int x, int y) => x >= 0 && x < map.width && y >= 0 && y < map.height;
+			bool Known(int x, int y) => InBounds(x, y)
 				&& (reveal || map.mapSquares[x, y].SeenByPlayer || map.mapSquares[x, y].InPlayerFOV);
-			bool Joins(int x, int y) => Known(x, y)
+			bool Joins(int x, int y) => InBounds(x, y)
 				&& (wallTerrains.Contains(map.mapSquares[x, y].Terrain) || IsDoor(map.mapSquares[x, y].Terrain));
 			var layout = new StringBuilder(viewport.Width * viewport.Height);
 			for (int y = origin.y; y < origin.y + viewport.Height; y++)
