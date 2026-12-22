@@ -123,9 +123,11 @@
 		border-bottom: 1px solid var(--line); color: var(--accent); overflow-wrap: anywhere;
 	}
 	#map > #touch-target { position: absolute; z-index: 3; right: 0; top: 0; max-width: 45%; background: var(--panel); }
-	#touch-location { position: relative; display: flex; align-items: center; min-height: 44px; min-width: 0; }
+	#touch-location { position: relative; display: flex; align-items: center; min-height: 34px; min-width: 0; }
 	#touch-location > #touch-target { position: absolute; inset: 0; z-index: 1; align-items: center; padding: 0 0 0 4px; background: var(--panel); }
 	#touch-location:has(#touch-target:not([hidden])) > .touch-status-row { visibility: hidden; }
+	#touch-location > .touch-status-row { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	#touch-location #target-help { min-height: 32px; min-width: 44px; }
 	#touch-location [aria-live] { min-width: 0; }
 	#touch-location #target-name, #touch-location #target-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	#target-summary { color: var(--text); font-size: 12px; }
@@ -236,6 +238,7 @@
 	.ascii-frame .ascii-left { left: 0; }
 	.ascii-frame .ascii-right { right: 0; }
 	.touch-layout.ascii-borders #statb, .touch-layout.ascii-borders #msgb { margin-inline: 5px; }
+	.touch-layout.ascii-borders.classic-font #msgb { margin-block: 7px; }
 	.ascii-borders #menu, .ascii-borders #read-log, .ascii-borders #touch-settings { padding-inline: 14px; }
 	#read-log-lines { max-height: 63dvh; overflow: auto; margin-top: 12px; overflow-wrap: anywhere; font: clamp(13px, 3.6vw, 15px)/1.5 ui-monospace, monospace; }
 </style>
@@ -333,7 +336,7 @@
 <script src="../rvip-wm.js"></script>
 <script src="../rvip-app.js"></script>
 <script src="../rvip-sound.js"></script>
-<script src="trauma.js?v=bbf604b"></script>
+<script src="trauma.js?v=eec9296"></script>
 </body>
 </html>
 
