@@ -12,7 +12,7 @@
 
 - Compare the optional pickup and active-threat markers against the [current color inventory](COLOR-PALETTE.md). Passive devices have no marker. Preserve the level palettes and the keycard-to-lock color match. Follow the original contrast hierarchy with dark walls, consistent muted cover and brighter interactive objects.
 
-- Prototype optional connected walls as a renderer setting. Keep doors and locks distinct and compare readability in corridors and rooms at each zoom level.
+- Playtest optional connected walls and rotated door sprites in corridors and rooms at each zoom level.
 - Pistol and rifle shots now have a moving trace and distinct soft and hard cover particles, with dust fading over 1.6 seconds. Extend the effect to shotgun spread and laser fire.
 - Add short cues for EMP and stun before experimenting with idle animation. Keep tactical effects readable on a phone.
 - Evaluate recorded or designed sound effects and a separate music setting. Check audibility and let players control both independently.

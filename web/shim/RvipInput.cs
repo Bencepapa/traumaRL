@@ -78,6 +78,11 @@ namespace RogueBasin{
 				string[] p = s.Split('\t');
 				if(p.Length < 3) continue;
 				if(p[0] == "RvipView"){ var v = p[1].Split(','); int w, h; if(v.Length == 2 && int.TryParse(v[0], out w) && int.TryParse(v[1], out h) && Screen.Instance != null) Screen.Instance.RvipSetView(w, h); continue; }
+				if(p[0] == "RvipTileDebug"){
+					MapRendererSDLDotNet.TileDebug = p[1] == "on";
+					if(Screen.Instance != null) Screen.Instance.NeedsUpdate = true;
+					continue;
+				}
 				if(p[0] == "RvipColors"){
 					Screen.LegacyColorShading = p[1] == "legacy";
 					if(Screen.Instance != null) Screen.Instance.NeedsUpdate = true;

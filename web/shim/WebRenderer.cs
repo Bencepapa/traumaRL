@@ -15,6 +15,8 @@ namespace RogueBasin{
 		public static int[] Cells = new int[Cols * Rows * CELL];
 		public static void Resize(int cols, int rows){ Cols = cols; Rows = rows; Cells = new int[cols * rows * CELL]; }
 		readonly List<string> targeting = new List<string>();
+		readonly List<string> tileLayers = new List<string>();
+		internal static bool TileDebug;
 		readonly List<(int x, int y, int rgb, string s)> texts = new List<(int, int, int, string)>();
 		static readonly Color transparent = Color.FromArgb(255, 0, 255);
 		static int Rgb(Color c){ return (c.R << 16) | (c.G << 8) | c.B; }
@@ -23,6 +25,9 @@ namespace RogueBasin{
 		public void RenderMap(TileEngine.TileMap map, Point off, Rectangle vp){
 			if(off.x >= map.Columns || off.y >= map.Rows) throw new Exception("Point outside map " + off);
 			int maxC = Math.Min(off.x + vp.Width - 1, map.Columns - 1), maxR = Math.Min(off.y + vp.Height - 1, map.Rows - 1);
+			var screen = Screen.Instance;
+			var debug = TileDebug && Game.Base?.RvipAimMode == "inspect" && screen?.Target != null
+				? screen.Target - screen.RvipMapOrigin : null;
 			int layerIndex = 0;
 			foreach(TileEngine.TileLayer layer in map.Layer){
 				bool isTargeting = layerIndex++ == (int)Screen.TileLevel.TargettingUI;
@@ -32,6 +37,8 @@ namespace RogueBasin{
 						if(c.TileID == -1) continue;
 						Color fg = Color.White, bg = transparent;
 						if(c.TileFlag is LibtcodColorFlags f){ fg = f.ForegroundColor; bg = f.BackgroundColor; }
+						if(debug != null && x - off.x == debug.x && y - off.y == debug.y)
+							tileLayers.Add($"{{\"layer\":{Json(((Screen.TileLevel)(layerIndex - 1)).ToString())},\"sprite\":{c.TileID},\"foreground\":{Json(ColorHex(fg))},\"background\":{Json(bg == transparent || bg.A == 0 ? "transparent" : ColorHex(bg))}}}");
 						if(isTargeting) targeting.Add($"[{x - off.x},{y - off.y},{c.TileID},{Rgb(fg)},{(bg == transparent ? -1 : Rgb(bg))}]");
 						else DrawSprite(c.TileID, vp.X + (x - off.x), vp.Y + (y - off.y), fg, bg);
 					}
@@ -61,6 +68,58 @@ namespace RogueBasin{
 				if(cover != 0) shot.Append(",[").Append(p.x).Append(',').Append(p.y).Append(',').Append(cover).Append(']');
 			}
 			bullets.Add(shot.Append(']').ToString());
+		}
+		static readonly HashSet<MapTerrain> wallTerrains = new HashSet<MapTerrain>(
+			System.Linq.Enumerable.Where(Enum.GetValues<MapTerrain>(), t => t.ToString().Contains("Wall")));
+		static bool IsDoor(MapTerrain t) => t == MapTerrain.ClosedDoor || t == MapTerrain.OpenDoor
+			|| t == MapTerrain.ClosedLock || t == MapTerrain.OpenLock;
+		static string Architecture(Map map, Point origin, Rectangle viewport, bool reveal)
+		{
+			bool Known(int x, int y) => x >= 0 && x < map.width && y >= 0 && y < map.height
+				&& (reveal || map.mapSquares[x, y].SeenByPlayer || map.mapSquares[x, y].InPlayerFOV);
+			bool Joins(int x, int y) => Known(x, y)
+				&& (wallTerrains.Contains(map.mapSquares[x, y].Terrain) || IsDoor(map.mapSquares[x, y].Terrain));
+			var layout = new StringBuilder(viewport.Width * viewport.Height);
+			for (int y = origin.y; y < origin.y + viewport.Height; y++)
+				for (int x = origin.x; x < origin.x + viewport.Width; x++)
+				{
+					if (!Known(x, y)) { layout.Append('.'); continue; }
+					var terrain = map.mapSquares[x, y].Terrain;
+					bool door = IsDoor(terrain);
+					if (!door && !wallTerrains.Contains(terrain)) { layout.Append('.'); continue; }
+					int mask = (Joins(x, y - 1) ? 1 : 0) | (Joins(x + 1, y) ? 2 : 0)
+						| (Joins(x, y + 1) ? 4 : 0) | (Joins(x - 1, y) ? 8 : 0);
+					layout.Append((door ? "ABCDEFGHIJKLMNOP" : "0123456789abcdef")[mask]);
+				}
+			return layout.ToString();
+		}
+		static string ColorHex(Color color) => $"#{Rgb(color):X6}";
+		void AppendTileDebug(StringBuilder sb, Dungeon dungeon, Map map, Point point, int level)
+		{
+			if (point.x < 0 || point.x >= map.width || point.y < 0 || point.y >= map.height) return;
+			var square = map.mapSquares[point.x, point.y];
+			var report = new StringBuilder("{\"level\":").Append(level).Append(",\"deck\":")
+				.Append(Json(dungeon.DungeonInfo.LookupMissionName(level)))
+				.Append(",\"x\":").Append(point.x).Append(",\"y\":").Append(point.y)
+				.Append(",\"terrain\":").Append(Json(square.Terrain.ToString()))
+				.Append(",\"walkable\":").Append(square.Walkable ? "true" : "false")
+				.Append(",\"inSight\":").Append(square.InPlayerFOV ? "true" : "false")
+				.Append(",\"seen\":").Append(square.SeenByPlayer ? "true" : "false");
+			string Entry(string kind, string name, int sprite, Color color, Color background) =>
+				$"{{\"type\":{Json(kind)},\"name\":{Json(name)},\"sprite\":{sprite},\"baseColor\":{Json(ColorHex(color))},\"alpha\":{color.A},\"colorIsEmpty\":{(color.IsEmpty ? "true" : "false")},\"background\":{Json(background == transparent || background.A == 0 ? "transparent" : ColorHex(background))}}}";
+			var objects = new List<string>();
+			foreach (var feature in dungeon.Features)
+				if (feature.LocationLevel == level && feature.LocationMap == point)
+					objects.Add(Entry(feature.GetType().Name, feature.Description, feature.Representation, feature.RepresentationColor(), feature.RepresentationBackgroundColor()));
+			foreach (var doorLock in dungeon.LocksAtLocation(level, point))
+				objects.Add(Entry(doorLock.GetType().Name, doorLock.IsOpen() ? "Open lock" : "Closed lock", doorLock.Representation, doorLock.RepresentationColor(), transparent));
+			foreach (var item in dungeon.ItemsAtSpace(level, point))
+				objects.Add(Entry(item.GetType().Name, item.SingleItemDescription, item.Representation, item.GetColour(), transparent));
+			foreach (var monster in dungeon.Monsters)
+				if (monster.Alive && monster.LocationLevel == level && monster.LocationMap == point)
+					objects.Add(Entry(monster.GetType().Name, monster.SingleDescription, monster.Representation, monster.RepresentationColor(), transparent));
+			sb.Append(",\"tileDebug\":").Append(report.Append(",\"objects\":[").Append(string.Join(",", objects))
+				.Append("],\"drawLayers\":[").Append(string.Join(",", tileLayers)).Append("]}"));
 		}
 		static int histSent;
 		public void Flush(){
@@ -166,6 +225,9 @@ namespace RogueBasin{
 					var player = dungeon.Player;
 					int level = scr.LevelToDisplay;
 					var map = dungeon.Levels[level];
+					if (TileDebug && Game.Base.RvipAimMode == "inspect" && scr.Target != null)
+						AppendTileDebug(sb, dungeon, map, scr.Target, level);
+					sb.Append(",\"architecture\":").Append(Json(Architecture(map, origin, m, scr.SeeAllMap)));
 					bool OnMap(Point p) => p.x >= origin.x && p.x < origin.x + m.Width
 						&& p.y >= origin.y && p.y < origin.y + m.Height && map.mapSquares[p.x, p.y].InPlayerFOV;
 					var marks = new Dictionary<Point, string>();
@@ -221,7 +283,7 @@ namespace RogueBasin{
 			}
 			return sb.Append('"').ToString();
 		}
-		public void Clear(){ Array.Clear(Cells, 0, Cells.Length); texts.Clear(); targeting.Clear(); full = false; }
+		public void Clear(){ Array.Clear(Cells, 0, Cells.Length); texts.Clear(); targeting.Clear(); tileLayers.Clear(); full = false; }
 		public void DrawFrame(int tlx, int tly, int width, int height, bool clear, Color color){
 			if(clear){ ClearRect(tlx, tly, width, height); full = true; }
 			for(int x = tlx + 1; x < tlx + width - 1; x++){ PutChar(x, tly, '-', color); PutChar(x, tly + height - 1, '-', color); }

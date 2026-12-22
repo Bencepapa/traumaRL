@@ -126,7 +126,7 @@ function sendKey(code, key, mods) {
 	Atomics.notify(ring, 0);
 }
 function onKey(e) {
-	if ($('touch-settings').open || $('target-info').open) return;
+	if ($('touch-settings').open || $('target-info').open || $('tile-debug-dialog').open) return;
 	if ($('read-log').open) {
 		if (!e.repeat && (e.key === 'Enter' || e.key === 'Escape' || e.key === 'x')) {
 			e.preventDefault();
@@ -162,6 +162,16 @@ function onKey(e) {
 		}
 	}
 
+	if (!e.ctrlKey && !e.altKey && e.key === 'D' && (info.atCmd || info.aimMode === 'inspect')) {
+		e.preventDefault();
+		if (!e.repeat) startTileDebug();
+		return;
+	}
+	if (info.tileDebug && (e.key === 'Enter' || e.key === '?')) {
+		e.preventDefault();
+		if (!e.repeat) openTileReport();
+		return;
+	}
 	if (e.key === '?' && info.aimMode && info.targetDetails) {
 		e.preventDefault();
 		openTargetInfo();
@@ -293,11 +303,14 @@ function drawMapAnnotations(g, cell, map) {
 	const cells = info.targetCells;
 	if (!cells?.length) return;
 	const [sx, sy, tx, ty] = info.targetLine;
-	if (!continuousLines()) {
-		for (const [x, y, id, fg, bg] of cells) g.drawImage(sprite(id, fg, bg), left + x * cell, top + y * cell, cell, cell);
+	if (!continuousLines() && !info.tileDebug) {
+		for (const [x, y, id, fg, bg] of cells) {
+			const structure = L.connectedWalls && info.architecture?.[y * map.mapWidth + x];
+			drawMapTile(g, sprite(id, fg, bg), left + x * cell, top + y * cell, cell, rotateDoor(structure, id) ? id : 0);
+		}
 		return;
 	}
-	const color = info.aimMode === 'inspect' ? '#87d7ff' : info.canAim ? '#ff5f5f' : '#bcbcbc';
+	const color = info.tileDebug ? '#ffdb4d' : info.aimMode === 'inspect' ? '#87d7ff' : info.canAim ? '#ff5f5f' : '#bcbcbc';
 	g.save();
 	g.beginPath();
 	g.rect(left, top, map.mapWidth * cell, map.mapHeight * cell);
@@ -336,6 +349,76 @@ function drawMapAnnotations(g, cell, map) {
 	g.restore();
 }
 
+const wallSprites = new Map();
+function connectedWall(mask, id, fg, bg) {
+	const original = sprite(id, fg, bg);
+	// The horizontal artwork defines the station's wall style, including straight runs and isolated tiles.
+	if (!(mask & 5)) return original;
+
+	const key = [mask, id, fg, bg].join(':');
+	let tile = wallSprites.get(key);
+	if (tile) return tile;
+	tile = document.createElement('canvas');
+	tile.width = tile.height = SPR;
+	const g = tile.getContext('2d');
+	const half = SPR / 2;
+	const horizontal = mask & 10;
+	const cornerWidth = half + 2;
+	const leftBranch = (horizontal & 8) !== 0;
+	if (horizontal === 10) g.drawImage(original, 0, 0);
+	else if (horizontal) {
+		const x = leftBranch ? 0 : SPR - cornerWidth;
+		g.drawImage(original, x, 0, cornerWidth, SPR, x, 0, cornerWidth, SPR);
+	}
+
+	// Horizontal artwork begins at the top edge of its cell, so a corner meets it there.
+	const joint = horizontal ? 1 : half;
+	const top = mask & 1 ? 0 : joint;
+	const bottom = mask & 4 ? SPR : joint;
+	g.fillStyle = '#000';
+	g.fillRect(half - 2, top, 4, bottom - top);
+	// Sprite 433 is the original four-pixel patterned vertical wall in TraumaSprites.png.
+	const strip = sprite(433, fg, -1);
+	g.drawImage(strip, half - 2, top, 4, bottom - top, half - 2, top, 4, bottom - top);
+	g.fillStyle = hex(fg);
+	if (horizontal === 2 || horizontal === 8) {
+		g.fillRect(leftBranch ? cornerWidth - 1 : SPR - cornerWidth, 0, 1, SPR);
+	}
+	wallSprites.set(key, tile);
+	return tile;
+}
+function rotateDoor(structure, id) {
+	if (!structure || structure < 'A' || structure > 'P') return false;
+	const mask = structure.charCodeAt(0) - 65;
+	const isDoor = id === 354 || id === 355 || id === 370 || id === 371;
+	return isDoor && (mask & 5) === 5 && (mask & 10) !== 10;
+}
+const verticalDoorSprites = new WeakMap();
+function drawMapTile(g, tile, x, y, cell, doorId = 0) {
+	if (doorId) {
+		let rotated = verticalDoorSprites.get(tile);
+		if (!rotated) {
+			rotated = document.createElement('canvas');
+			rotated.width = rotated.height = SPR;
+			const ctx = rotated.getContext('2d');
+			const half = SPR / 2, trim = 4;
+			ctx.imageSmoothingEnabled = false;
+			ctx.translate(half, half);
+			ctx.rotate(Math.PI / 2);
+			if (doorId === 355 || doorId === 371) {
+				const jamb = 5;
+				ctx.drawImage(tile, 0, 0, jamb, trim, -half, -trim / 2, jamb, trim);
+				ctx.drawImage(tile, SPR - jamb, 0, jamb, trim, half - jamb, -trim / 2, jamb, trim);
+			} else {
+				ctx.drawImage(tile, 0, 0, SPR, trim, -half, -trim / 2, SPR, trim);
+			}
+			verticalDoorSprites.set(tile, rotated);
+		}
+		tile = rotated;
+	}
+	g.drawImage(tile, x, y, cell, cell);
+}
+
 /* ---------- map (the only canvas) ---------- */
 function draw() {
 	dirty = false;
@@ -357,11 +440,24 @@ function draw() {
 		mapWidth: info.map[2], mapHeight: info.map[3], aim: info.aimMode, move: info.atCmd
 	} : null;
 	const g = cv.getContext('2d');
+	const architecture = L.connectedWalls && drawnMap && info.architecture;
 	g.imageSmoothingEnabled = false;
 	g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
 	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
 		const o = (x0 + x + (y0 + y) * C) * S, n = scr[o];
-		for (let l = 0; l < n; l++) { const p = o + 1 + l * 3; g.drawImage(sprite(scr[p], scr[p + 1], scr[p + 2]), x * cell, y * cell, cell, cell); }
+		let structure = '.';
+		if (architecture) {
+			const col = x - drawnMap.offsetX, row = y - drawnMap.offsetY;
+			if (col >= 0 && col < drawnMap.mapWidth && row >= 0 && row < drawnMap.mapHeight)
+				structure = architecture[row * drawnMap.mapWidth + col] || '.';
+		}
+		const wall = structure >= '0' && structure <= '9' || structure >= 'a' && structure <= 'f';
+		for (let l = 0; l < n; l++) {
+			const p = o + 1 + l * 3, id = scr[p];
+			const tile = l === 0 && wall
+				? connectedWall(parseInt(structure, 16), id, scr[p + 1], scr[p + 2]) : sprite(id, scr[p + 1], scr[p + 2]);
+			drawMapTile(g, tile, x * cell, y * cell, cell, rotateDoor(structure, id) ? id : 0);
+		}
 	}
 	if (drawnMap && info.route?.length && !info.aimMode) {
 		const [ox, oy] = info.mapOrigin;
@@ -651,7 +747,8 @@ function updateTouch(i) {
 	const teachHelp = touchLayout && atMap && !L.helpTipSeen && !i.followingRoute && !i.route?.length;
 	if (teachHelp && !helpTipTimer) helpTipTimer = setTimeout(finishHelpTip, 9000);
 	const shotgunTip = aiming && continuousLines() && i.shotgunRange;
-	const help = shotgunTip ? 'Shotgun spread. More dots indicate stronger damage at closer range.'
+	const help = i.tileDebug ? 'Tile debug. Select a tile, then press Enter or tap the report button.'
+		: shotgunTip ? 'Shotgun spread. More dots indicate stronger damage at closer range.'
 		: touchLayout && aiming ? (i.aimLabel === 'Throw'
 		? 'Tap a tile to aim the throw. Tap it again or press Throw.'
 		: 'Tap a target to select it. Tap it again or press Fire to shoot.')
@@ -662,6 +759,8 @@ function updateTouch(i) {
 	if (tip.textContent !== help) tip.textContent = help;
 	tip.hidden = !help || !!i.full;
 	if (!touchLayout) return;
+	const wait = $('touch-wait');
+	if (wait) wait.disabled = !atMap || !!i.followingRoute;
 	$('touch-look').disabled = !atMap && !inspecting && !aiming;
 	$('touch-look').setAttribute('aria-pressed', inspecting);
 	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap && !aiming && !inspecting;
@@ -777,6 +876,17 @@ function makeEquipmentGroup(slots, weapon) {
 			else sendMapControl('Digit' + key, key);
 		};
 		group.append(button);
+	}
+	if (touchLayout && weapon) {
+		const wait = document.createElement('button');
+		wait.type = 'button';
+		wait.id = 'touch-wait';
+		wait.className = 'equipment-slot';
+		wait.textContent = 'Zzz';
+		wait.setAttribute('aria-label', 'Wait a turn');
+		wait.title = 'Wait a turn (.)';
+		wait.onclick = () => sendKey('Period', '.', '');
+		group.append(wait);
 	}
 	return group;
 }
@@ -900,7 +1010,8 @@ function commandExtras(m) {
 			sendKey('Escape', 'Escape', '');
 			openSettings();
 		} },
-		{ letter: String.fromCharCode(98 + count), label: 'Save game', keyLabel: '(Ctrl+S)', run: saveGame }
+		{ letter: String.fromCharCode(98 + count), label: 'Save game', keyLabel: '(Ctrl+S)', run: saveGame },
+		{ letter: String.fromCharCode(99 + count), label: 'Tile debug', keyLabel: '(Shift+D)', run: startTileDebug }
 	];
 }
 
@@ -1025,7 +1136,42 @@ function showInfo(title, summary, description) {
 	$('target-info-description').textContent = description;
 	$('target-info').showModal();
 }
+function startTileDebug() {
+	if (info.tileDebug) {
+		sendKey('RvipTileDebug', 'off', '');
+		sendKey('Escape', 'Escape', '');
+		return;
+	}
+	if (info.menu) sendKey('Escape', 'Escape', '');
+	sendKey('RvipTileDebug', 'on', '');
+	if (info.aimMode !== 'inspect') sendKey('KeyX', 'x', '');
+}
+
+function openTileReport() {
+	const tile = info.tileDebug;
+	if (!tile) return;
+	const [ox, oy] = info.mapOrigin;
+	const [mx, my, width, height] = info.map;
+	const x = tile.x - ox, y = tile.y - oy;
+	const composed = [];
+	if (x >= 0 && x < width && y >= 0 && y < height) {
+		const stride = info.stride || info.cols;
+		const index = ((my + y) * stride + mx + x) * (1 + info.layers * 3);
+		for (let layer = 0; layer < scr[index]; layer++) {
+			const p = index + 1 + layer * 3;
+			composed.push({ sprite: scr[p], foreground: hex(scr[p + 1]), background: scr[p + 2] < 0 ? 'transparent' : hex(scr[p + 2]) });
+		}
+	}
+	$('tile-debug-text').value = JSON.stringify({
+		...tile, composed, display: { connectedWalls: !!L.connectedWalls, legacyColorShading: !!L.legacyColors,
+			targeting: 'debug', cellPixels: mapCell() }
+	}, null, 2);
+	$('tile-debug-copy').textContent = 'Copy report';
+	$('tile-debug-dialog').showModal();
+}
+
 function openTargetInfo() {
+	if (info.tileDebug) { openTileReport(); return; }
 	if (info.targetDetails) showInfo(info.targetName, info.targetSummary || '', info.targetDetails);
 }
 function updateTarget(i) {
@@ -1033,11 +1179,18 @@ function updateTarget(i) {
 	const target = $('touch-target');
 	const parent = touchLayout ? $('touch-location') || $('statb') : wm.mode() === 'single' ? $('map') : $('statb');
 	if (target.parentElement !== parent) parent.prepend(target);
-	target.hidden = !i.targetName;
-	for (const [id, value] of [['target-name', i.targetName], ['target-summary', i.targetSummary]]) {
+	if (target._tileDebug && !i.tileDebug) sendKey('RvipTileDebug', 'off', '');
+	target._tileDebug = !!i.tileDebug;
+	target.hidden = !i.targetName && !i.tileDebug;
+	for (const [id, value] of [['target-name', i.tileDebug ? 'Tile debug' : i.targetName],
+		['target-summary', i.tileDebug ? i.tileDebug.terrain + ' · ' + i.tileDebug.x + ', ' + i.tileDebug.y : i.targetSummary]]) {
 		if ($(id).textContent !== (value || '')) $(id).textContent = value || '';
 	}
-	$('target-help').hidden = !i.targetDetails;
+	const help = $('target-help');
+	help.hidden = !i.targetDetails && !i.tileDebug;
+	help.textContent = i.tileDebug ? 'Report' : '?';
+	help.title = i.tileDebug ? 'Open tile report (Enter)' : 'About selection (?)';
+	help.setAttribute('aria-label', help.title);
 }
 function update(i) {
 	updateReadLog(i.readLog, i.readingKeyCards, i.sceneLines, i.sceneTitle);
@@ -1084,12 +1237,13 @@ function applyAppearance() {
 	redraw();
 }
 function syncMapAppearance() {
-	const classic = !!L.legacyColors && !continuousLines() && !mapMarkers() && L.uiBorders === 'ascii' && L.uiFont === 'classic';
-	const graphics = !L.legacyColors && continuousLines() && !mapMarkers() && L.uiBorders !== 'ascii' && L.uiFont !== 'classic';
+	const classic = !L.connectedWalls && !!L.legacyColors && !continuousLines() && !mapMarkers() && L.uiBorders === 'ascii' && L.uiFont === 'classic';
+	const graphics = !L.connectedWalls && !L.legacyColors && continuousLines() && !mapMarkers() && L.uiBorders !== 'ascii' && L.uiFont !== 'classic';
 	$('map-presentation').value = classic ? 'xterm' : graphics ? 'graphics' : 'custom';
 	$('continuous-lines').checked = continuousLines();
 	$('mapMarkers').checked = mapMarkers();
 	$('legacy-colors').checked = !!L.legacyColors;
+	$('connected-walls').checked = !!L.connectedWalls;
 	$('appearance-borders').value = L.uiBorders || 'native';
 	$('appearance-font').value = L.uiFont || 'native';
 }
@@ -1118,7 +1272,7 @@ async function makeWM() {
 		const d = await getFile('web-layout.json');
 		if (d) { const s = JSON.parse(new TextDecoder().decode(d)); L = { wm: s.wm || null, face: s.face || '', sound: !!s.sound, name: s.name,
 			uiBorders: s.uiBorders, uiFont: s.uiFont, helpTipSeen: !!s.helpTipSeen,
-			continuousLines: s.continuousLines ?? (s.aimLine !== false && s.inspectLine !== false), mapMarkers: s.mapMarkers, legacyColors: !!s.legacyColors }; }
+			continuousLines: s.continuousLines ?? (s.aimLine !== false && s.inspectLine !== false), mapMarkers: s.mapMarkers, legacyColors: !!s.legacyColors, connectedWalls: !!s.connectedWalls }; }
 	} catch (_) { }
 	applyAppearance();
 	if (upstreamSite) loadFace(L.face);
@@ -1140,6 +1294,16 @@ async function makeWM() {
 }
 function bar() {
 	$('target-help').onclick = openTargetInfo;
+	$('tile-debug-copy').onclick = async () => {
+		const report = $('tile-debug-text');
+		try {
+			await navigator.clipboard.writeText(report.value);
+			$('tile-debug-copy').textContent = 'Copied';
+		} catch {
+			report.focus();
+			report.select();
+		}
+	};
 	const closeLog = () => sendKey('Enter', 'Enter', '');
 	const log = $('read-log');
 	let logTap = null;
@@ -1162,11 +1326,13 @@ function bar() {
 		L.continuousLines = graphics;
 		setLegacyColors(!graphics);
 		L.mapMarkers = false;
+		L.connectedWalls = false;
 		L.uiBorders = graphics ? 'native' : 'ascii';
 		L.uiFont = graphics ? 'native' : 'classic';
 		saveMapAppearance();
 	};
 	$('continuous-lines').onchange = e => { L.continuousLines = e.currentTarget.checked; saveMapAppearance(); };
+	$('connected-walls').onchange = e => { L.connectedWalls = e.currentTarget.checked; saveMapAppearance(); };
 	$('legacy-colors').onchange = e => { setLegacyColors(e.currentTarget.checked); saveMapAppearance(); };
 	$('mapMarkers').onchange = e => { L.mapMarkers = e.currentTarget.checked; saveMapAppearance(); };
 	$('touch-zoom').onchange = e => {
