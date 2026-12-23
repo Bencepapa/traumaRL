@@ -510,6 +510,96 @@ function drawMapTile(g, tile, x, y, cell, doorId = 0) {
 }
 
 /* ---------- map (the only canvas) ---------- */
+const fisheyeLevels = [0, .18, .34, .58];
+let fisheyeRenderer;
+
+// The shader and pointer use the same destination-to-source transform in map cells.
+function fisheyeSource(x, y, width, height, strength) {
+	const dx = x - width / 2, dy = y - height / 2;
+	const factor = strength * (dx * dx + dy * dy) / ((width * width + height * height) / 4);
+	return { x: x + dx * factor, y: y + dy * factor };
+}
+
+function createFisheyeRenderer() {
+	const output = document.createElement('canvas');
+	const gl = output.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+	if (!gl) return null;
+	output.addEventListener('webglcontextlost', event => { event.preventDefault(); redraw(); });
+	output.addEventListener('webglcontextrestored', () => { fisheyeRenderer = undefined; redraw(); });
+	const shader = (type, source) => {
+		const result = gl.createShader(type);
+		gl.shaderSource(result, source);
+		gl.compileShader(result);
+		if (!gl.getShaderParameter(result, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(result));
+		return result;
+	};
+	const program = gl.createProgram();
+	try {
+		gl.attachShader(program, shader(gl.VERTEX_SHADER, `
+			attribute vec2 position;
+			void main() { gl_Position = vec4(position, 0.0, 1.0); }
+		`));
+		gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
+			precision highp float;
+			uniform sampler2D image;
+			uniform vec2 canvasSize;
+			uniform vec4 mapRect;
+			uniform float strength;
+			void main() {
+				vec2 pixel = vec2(gl_FragCoord.x, canvasSize.y - gl_FragCoord.y);
+				vec2 local = pixel - mapRect.xy;
+				vec2 size = mapRect.zw;
+				if (all(greaterThanEqual(local, vec2(0.0))) && all(lessThan(local, size))) {
+					vec2 delta = local - size * 0.5;
+					local += delta * (strength * dot(delta, delta) / (dot(size, size) * 0.25));
+					if (any(lessThan(local, vec2(0.0))) || any(greaterThanEqual(local, size))) {
+						gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+						return;
+					}
+					pixel = local + mapRect.xy;
+				}
+				gl_FragColor = texture2D(image, pixel / canvasSize);
+			}
+		`));
+		gl.linkProgram(program);
+		if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+	} catch (error) {
+		console.warn('Fisheye rendering is unavailable:', error.message);
+		return null;
+	}
+	gl.useProgram(program);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+	const position = gl.getAttribLocation(program, 'position');
+	gl.enableVertexAttribArray(position);
+	gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+	gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	const canvasSize = gl.getUniformLocation(program, 'canvasSize');
+	const mapRect = gl.getUniformLocation(program, 'mapRect');
+	const amount = gl.getUniformLocation(program, 'strength');
+	const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+	return (input, g, cell, map, strength) => {
+		const { width, height } = input;
+		if (gl.isContextLost() || width > maxSize || height > maxSize) return false;
+		if (output.width !== width || output.height !== height) {
+			output.width = width;
+			output.height = height;
+			gl.viewport(0, 0, width, height);
+		}
+		gl.uniform2f(canvasSize, width, height);
+		gl.uniform4f(mapRect, map.offsetX * cell, map.offsetY * cell, map.mapWidth * cell, map.mapHeight * cell);
+		gl.uniform1f(amount, strength);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, input);
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		g.drawImage(output, 0, 0);
+		return true;
+	};
+}
+
 function draw() {
 	dirty = false;
 	if (!scr || !sheetData || !wm) return;
@@ -527,7 +617,7 @@ function draw() {
 	cv.style.width = cv.width * scale + 'px'; cv.style.height = cv.height * scale + 'px';
 	drawnMap = !info.full && info.mapOrigin ? {
 		origin: info.mapOrigin, w, h, offsetX: info.map[0] - x0, offsetY: info.map[1] - y0,
-		mapWidth: info.map[2], mapHeight: info.map[3], aim: info.aimMode, move: info.atCmd
+		mapWidth: info.map[2], mapHeight: info.map[3], aim: info.aimMode, move: info.atCmd, fisheye: 0
 	} : null;
 	const g = cv.getContext('2d');
 	const architecture = L.connectedWalls && drawnMap && info.architecture;
@@ -591,6 +681,10 @@ function draw() {
 		drawMapAnnotations(g, cell, drawnMap);
 		if (bulletEffects.length) drawBulletEffects(g, cell, drawnMap);
 		if (alertPings.length) drawAlertPings(g, cell, drawnMap);
+		if (L.fisheye) {
+			if (fisheyeRenderer === undefined) fisheyeRenderer = createFisheyeRenderer();
+			if (fisheyeRenderer?.(cv, g, cell, drawnMap, L.fisheye)) drawnMap.fisheye = L.fisheye;
+		}
 	}
 	/* the game centres its own viewport on the hero: the page centres that viewport in the window
 	   (scrolls it when the window is smaller, clamped at the edges) */
@@ -611,13 +705,27 @@ function mapViewSize(body, cell) {
 	return [Math.max(5, Math.floor(body.clientWidth / cell)), Math.max(5, Math.floor(body.clientHeight / cell))];
 }
 function redraw() { if (!dirty) { dirty = true; requestAnimationFrame(draw); } }
+function mapPointer(canvas, frame, pointer) {
+	const rect = canvas.getBoundingClientRect();
+	const x = (pointer.x - rect.left) * frame.w / rect.width - frame.offsetX;
+	const y = (pointer.y - rect.top) * frame.h / rect.height - frame.offsetY;
+	return fisheyeSource(x, y, frame.mapWidth, frame.mapHeight, frame.fisheye);
+}
+function mapAnchor(canvas, frame, pointer) {
+	const [ox, oy, level] = frame.origin;
+	const { x, y } = mapPointer(canvas, frame, pointer);
+	return { x: ox + x, y: oy + y, level };
+}
 function cameraAt(anchor, cursor) {
 	const body = $('map'), rect = body.getBoundingClientRect(), cell = mapCell();
-	const [w, h] = !touchLayout && wm.mode() === 'single' ? [37, 27] : mapViewSize(body, cell);
-	const left = rect.left + (body.clientWidth - w * cell) / 2;
-	const top = rect.top + (body.clientHeight - h * cell) / 2;
-	const x = Math.round(anchor.x - (cursor.x - left) / cell);
-	const y = Math.round(anchor.y - (cursor.y - top) / cell);
+	const single = !touchLayout && wm.mode() === 'single';
+	const [w, h] = single ? [37, 27] : mapViewSize(body, cell);
+	const left = rect.left + body.clientLeft + Math.floor((body.clientWidth - w * cell) / 2);
+	const top = rect.top + body.clientTop + Math.floor((body.clientHeight - h * cell) / 2);
+	const local = single ? mapPointer(body.querySelector('canvas'), drawnMap, cursor)
+		: fisheyeSource((cursor.x - left) / cell, (cursor.y - top) / cell, w, h, drawnMap.fisheye);
+	const x = Math.round(anchor.x - local.x);
+	const y = Math.round(anchor.y - local.y);
 	return { size: w + ',' + h, position: [w, h, x, y, anchor.level].join(',') };
 }
 
@@ -676,13 +784,7 @@ function setupTouch() {
 		const step = mapZoomLevels.indexOf(mapZoom());
 		const zoom = mapZoomLevels[step - direction];
 		if (!zoom) return;
-		const rect = canvas.getBoundingClientRect();
-		const [ox, oy, level] = frame.origin;
-		const anchor = {
-			level,
-			x: ox + (event.clientX - rect.left) * frame.w / rect.width - frame.offsetX,
-			y: oy + (event.clientY - rect.top) * frame.h / rect.height - frame.offsetY
-		};
+		const anchor = mapAnchor(canvas, frame, event);
 		if (touchLayout) touchZoom = zoom;
 		else desktopWheelZoom = zoom;
 		if (touchLayout || wm.mode() !== 'single') {
@@ -719,13 +821,9 @@ function setupTouch() {
 		if (event.pointerType === 'mouse' && (event.button === 1 || event.button === 2 || info.reviewingRun && event.button === 0)) {
 			event.preventDefault();
 			if (mousePan || pointers.size) return;
-			const rect = canvas.getBoundingClientRect();
-			const [ox, oy, level] = drawnMap.origin;
 			mousePan = {
-				id: event.pointerId, level, last: '',
+				...mapAnchor(canvas, drawnMap, event), id: event.pointerId, last: '',
 				startX: event.clientX, startY: event.clientY,
-				x: ox + (event.clientX - rect.left) * drawnMap.w / rect.width - drawnMap.offsetX,
-				y: oy + (event.clientY - rect.top) * drawnMap.h / rect.height - drawnMap.offsetY
 			};
 			canvas.setPointerCapture(event.pointerId);
 			return;
@@ -738,12 +836,9 @@ function setupTouch() {
 		hadSecondPointer = true;
 		stopDrag();
 
-		const mid = midpoint(), rect = canvas.getBoundingClientRect();
-		const [x, y, level] = drawnMap.origin;
+		const mid = midpoint();
 		gesture = {
-			level, mid, stepSpan: Math.max(mid.span, 1),
-			x: x + (mid.x - rect.left) * drawnMap.w / rect.width,
-			y: y + (mid.y - rect.top) * drawnMap.h / rect.height,
+			...mapAnchor(canvas, drawnMap, mid), mid, stepSpan: Math.max(mid.span, 1),
 			last: ''
 		};
 	});
@@ -804,9 +899,8 @@ function setupTouch() {
 		const frame = drawnMap;
 		if (!frame || info.full || info.menu || ended || info.reviewingRun || frame.aim !== info.aimMode
 			|| frame.move !== info.atCmd || (!frame.aim && !frame.move)) return;
-		const rect = canvas.getBoundingClientRect();
-		const col = Math.floor((event.clientX - rect.left) * frame.w / rect.width) - frame.offsetX;
-		const row = Math.floor((event.clientY - rect.top) * frame.h / rect.height) - frame.offsetY;
+		const local = mapPointer(canvas, frame, event);
+		const col = Math.floor(local.x), row = Math.floor(local.y);
 		if (col < 0 || row < 0 || col >= frame.mapWidth || row >= frame.mapHeight) return;
 		const [x, y, level] = frame.origin;
 		sendKey('RvipTap', [frame.aim || 'move', level, x + col, y + row].join(':'), '');
@@ -1369,6 +1463,8 @@ function syncMapAppearance() {
 	$('mapMarkers').checked = mapMarkers();
 	$('legacy-colors').checked = !!L.legacyColors;
 	$('connected-walls').checked = !!L.connectedWalls;
+	$('map-fisheye').value = L.fisheye || 0;
+	$('map-fisheye').disabled = fisheyeRenderer === null;
 	$('appearance-borders').value = L.uiBorders || 'native';
 	$('appearance-font').value = L.uiFont || 'native';
 }
@@ -1397,6 +1493,7 @@ async function makeWM() {
 		const d = await getFile('web-layout.json');
 		if (d) { const s = JSON.parse(new TextDecoder().decode(d)); L = { wm: s.wm || null, face: s.face || '', sound: !!s.sound, name: s.name,
 			uiBorders: s.uiBorders, uiFont: s.uiFont, helpTipSeen: !!s.helpTipSeen,
+			fisheye: fisheyeLevels.includes(s.fisheye) ? s.fisheye : 0,
 			continuousLines: s.continuousLines ?? (s.aimLine !== false && s.inspectLine !== false), mapMarkers: s.mapMarkers, legacyColors: !!s.legacyColors, connectedWalls: !!s.connectedWalls }; }
 	} catch (_) { }
 	applyAppearance();
@@ -1459,6 +1556,12 @@ function bar() {
 	};
 	$('continuous-lines').onchange = e => { L.continuousLines = e.currentTarget.checked; saveMapAppearance(); };
 	$('connected-walls').onchange = e => { L.connectedWalls = e.currentTarget.checked; saveMapAppearance(); };
+	$('map-fisheye').onchange = e => {
+		const strength = Number(e.currentTarget.value);
+		if (strength && fisheyeRenderer === undefined) fisheyeRenderer = createFisheyeRenderer();
+		L.fisheye = fisheyeRenderer && fisheyeLevels.includes(strength) ? strength : 0;
+		saveMapAppearance();
+	};
 	$('legacy-colors').onchange = e => { setLegacyColors(e.currentTarget.checked); saveMapAppearance(); };
 	$('mapMarkers').onchange = e => { L.mapMarkers = e.currentTarget.checked; saveMapAppearance(); };
 	$('touch-zoom').onchange = e => {
