@@ -27,7 +27,7 @@ namespace RogueBasin
         {
             get
             {
-                return OwnerRoom.PotentialDoors[DoorIndexInRoom];
+                return OwnerRoom.Room.PotentialDoors[DoorIndexInRoom].Location + OwnerRoom.Location;
             }
         }
     }

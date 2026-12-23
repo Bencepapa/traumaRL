@@ -7,7 +7,7 @@
  */
 import { dotnet } from './_framework/dotnet.js';
 
-const SLOT = 48, NSLOT = 64;          /* ring: [0] written, [1] read, then NSLOT slots of SLOT ints */
+const SLOT = 64, NSLOT = 64;          /* ring: [0] written, [1] read, then NSLOT slots of SLOT ints */
 let ring, nap, files = {};
 
 function takeKey() {
@@ -33,7 +33,6 @@ const imports = {
 	quit() { postMessage({ t: 'quit' }); },
 	/* the save file: the page keeps it in IndexedDB */
 	storeFile(name, view) { postMessage({ t: 'store', name, data: view.slice() }); },
-	sound(name) { postMessage({ t: 'sound', name }); },
 	beacon(q) { postMessage({ t: 'beacon', q }); }, /* RVIP 9: the game builds the report, the page only sends it */
 	deleteFile(name) { postMessage({ t: 'delete', name }); },
 	initialFile(name) { return files[name] || null; },

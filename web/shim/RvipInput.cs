@@ -11,7 +11,6 @@ namespace RogueBasin{
 		void Present(int[] cells, string info);
 		void Quit();
 		void FileChanged(string name); //a persistent file was written or deleted (web: mirror to IndexedDB)
-		void Sound(string name); //RVIP 6: a game action names its sound effect (the page plays it if Sound is on)
 		void Beacon(string query); //RVIP 9: report a finished run (graveyard/leaderboard); the page sends it through the outbox
 	}
 	[System.Serializable] public class RvipKey{
@@ -72,12 +71,16 @@ namespace RogueBasin{
 		public static bool InMainLoop; //Events.Run is waiting (not a modal screen)
 		public static int IdleWait = 40; //ms the event loop waits for a key between ticks
 		public static RvipKey NextKey(int ms){
+			int pageWait = ms;
 			while(true){
-				string s = Backend.WaitKey(ms);
+				string s = Backend.WaitKey(pageWait);
 				if(string.IsNullOrEmpty(s)){ if(ms >= 0) return null; continue; }
+				//Page messages (view, camera, settings, save): take the ones already waiting, then let the
+				//caller draw. Waiting the full time again after each one would hold the screen back while they keep coming.
+				if(s.StartsWith("Rvip") && ms > 0) pageWait = 0;
 				string[] p = s.Split('\t');
 				if(p.Length < 3) continue;
-				if(p[0] == "RvipView"){ var v = p[1].Split(','); int w, h; if(v.Length == 2 && int.TryParse(v[0], out w) && int.TryParse(v[1], out h) && Screen.Instance != null) Screen.Instance.RvipSetView(w, h); continue; }
+				if(p[0] == "RvipView"){ var v = p[1].Split(','); int w, h, mx, my; if(v.Length == 4 && int.TryParse(v[0], out w) && int.TryParse(v[1], out h) && int.TryParse(v[2], out mx) && int.TryParse(v[3], out my) && Screen.Instance != null) Screen.Instance.RvipSetView(w, h, mx, my); continue; }
 				if(p[0] == "RvipTileDebug"){
 					MapRendererSDLDotNet.TileDebug = p[1] == "on";
 					if(Screen.Instance != null) Screen.Instance.NeedsUpdate = true;
@@ -89,10 +92,10 @@ namespace RogueBasin{
 					continue;
 				}
 				if(p[0] == "RvipCamera"){
-					var v = p[1].Split(',');
-					if((InMainLoop || Screen.Instance?.RvipReviewingRun == true) && v.Length == 5 && int.TryParse(v[0], out int w) && int.TryParse(v[1], out int h)
-						&& int.TryParse(v[2], out int x) && int.TryParse(v[3], out int y) && int.TryParse(v[4], out int level))
-						Screen.Instance?.RvipSetCamera(w, h, x, y, level);
+					//width, height, margins, origin, level, request number
+					var v = Array.ConvertAll(p[1].Split(','), n => int.TryParse(n, out int i) ? i : 0);
+					if((InMainLoop || Screen.Instance?.RvipReviewingRun == true) && v.Length == 8)
+						Screen.Instance?.RvipSetCamera(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
 					continue;
 				}
 				if(p[0] == "RvipSave"){ if(InMainLoop) RvipSave.Request(); else RvipSave.Queue(); continue; }
@@ -103,7 +106,10 @@ namespace RogueBasin{
 			}
 		}
 		public static void Sleep(int ms){ Backend.Sleep(ms); }
-		public static void Sound(string name){ if(Backend != null) Backend.Sound(name); }
+		/// RVIP 6: a game action names its sound effect. The names go out with the next screen, so the page
+		/// plays them together with what they belong to (WebRenderer.Flush).
+		public static void Sound(string name){ if(Sounds.Count < 32) Sounds.Add(name); }
+		internal static readonly System.Collections.Generic.List<string> Sounds = new System.Collections.Generic.List<string>();
 		public static string PlayerName = ""; //RVIP 9: asked once by the page (the game itself always says "Dave")
 		public static string Killer; //RVIP 9: SingleDescription of the last monster that hurt the player (Monster.AttackPlayer); null = own/environment damage
 		//RVIP 9: one report per finished run, from Dungeon.EndOfGame (death, escape-pod win, quit). Score = the end screen's kill points.

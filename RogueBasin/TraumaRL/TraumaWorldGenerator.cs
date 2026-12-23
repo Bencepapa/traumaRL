@@ -453,6 +453,8 @@ DecorationFeatureDetails.DecorationFeatures.Bin
             //We catch exceptions on generation and keep looping
             MapInfo mapInfo;
 
+            Game.Dungeon.DungeonInfo.CrewNames = logGen.CrewNames;
+
             //Reset shared state
             placedClues = new HashSet<Clue>();
             placedDoors = new HashSet<Door>();

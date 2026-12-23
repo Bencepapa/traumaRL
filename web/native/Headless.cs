@@ -1,14 +1,14 @@
 /* RVIP ASan substitute: runs TraumaRL natively, headless.
    usage: TraumaNative [seed] [randomkeys]   (env SCRIPT = keys first: chars, ~ Enter, ` Escape, } { arrow down/up, 8246 etc. are
    digits, _ no key for one tick; NOMON=1 removes monsters, MSGS=1 prints new messages; DUMP=1 prints the last screen; TRACE=1 prints each key). Keys come immediately, so every
-   tick of the event loop gets one. BREACH_TEST=1 checks destructible terrain after reaching the map. Exit 0 = success, 2 = crash. */
+   tick of the event loop gets one. LOGS=1 gives the player every log and key card and prints what SCRIPT=____L__ (logs) or SCRIPT=____C__ (cards) shows; GRAPH_TEST=1 (with SAVE=1) checks the save round trip; BREACH_TEST=1 checks destructible terrain after reaching the map. Exit 0 = success, 2 = crash. */
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 namespace RogueBasin{
 	class Headless : IRvipBackend{
-		Random rng; int left; int saveTries; bool savedNow, endDone; DateTime started = DateTime.UtcNow; Queue<string> script = new Queue<string>();
+		Random rng; int left; int saveTries; bool savedNow, endDone, logsGiven; DateTime started = DateTime.UtcNow; Queue<string> script = new Queue<string>();
 		public int[] last; public string lastInfo = ""; public int presents;
 		static readonly string pool = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>.,;:?/!@#$%^&*()-=+[]";
 		static readonly string Pool = Environment.GetEnvironmentVariable("NOQUIT") != null ? pool.Replace("Q", "") : pool; // NOQUIT=1: no Q (quit) key
@@ -34,6 +34,10 @@ namespace RogueBasin{
 				BreachTest();
 				Finish(0);
 			}
+			if(Environment.GetEnvironmentVariable("LOGS") != null && Game.Base?.RvipAtCmd == true && !logsGiven){
+				logsGiven = true;
+				foreach(var item in Game.Dungeon.Items.Where(i => i is Items.Log || i is Items.Clue).ToList()) Game.Dungeon.Player.Inventory.AddItem(item);
+			}
 			//RVIP 9 test: ENDRUN=win -> the escape pod's own PlayerInteraction (the won-run path); ENDRUN=death -> a real monster hits for 999
 			string er = Environment.GetEnvironmentVariable("ENDRUN");
 			if(er != null && Game.Base != null && Game.Base.RvipAtCmd && !endDone){ endDone = true; var d = Game.Dungeon;
@@ -46,6 +50,7 @@ namespace RogueBasin{
 				if(saveTries % 2 == 1) return "Escape\t\t";
 				if(saveTries < 6) Console.WriteLine("try " + Game.Base.RvipAtCmd + " " + Game.Base.RvipCanSave + " main " + RvipInput.InMainLoop); RvipSave.Request(); if(File.Exists(RvipSave.File) && new FileInfo(RvipSave.File).LastWriteTimeUtc > started){ savedNow = true;
 					if(Environment.GetEnvironmentVariable("RT") != null){ var d = Game.Dungeon; Console.WriteLine("rt random " + RvipSave.RoundTrip(Game.Random)); Console.WriteLine("levels " + d.Levels.Count); FieldSurrogate.Stats = new Dictionary<string,int>(); var sw = System.Diagnostics.Stopwatch.StartNew(); RvipSave.RoundTrip(new object[]{ d, Game.MessageQueue, Game.Random }); Console.WriteLine("rt all ms " + sw.ElapsedMilliseconds); foreach(var kv in FieldSurrogate.Stats.OrderByDescending(x => x.Value).Take(8)) Console.WriteLine("surr " + kv.Value + " " + kv.Key); FieldSurrogate.Stats = null; foreach(var lf in typeof(Map).GetFields(System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)){ var lv = lf.GetValue(d.Levels[0]); if(lv != null){ var lsw = System.Diagnostics.Stopwatch.StartNew(); Console.WriteLine("rt L0." + lf.Name + " " + RvipSave.RoundTrip(lv) + " ms " + lsw.ElapsedMilliseconds); } } Console.WriteLine("rt mq " + RvipSave.RoundTrip(Game.MessageQueue)); foreach(var f in typeof(Dungeon).GetFields(System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)){ var v = f.GetValue(d); if(v != null){ var fsw = System.Diagnostics.Stopwatch.StartNew(); var r = RvipSave.RoundTrip(v); Console.WriteLine("rt " + f.Name + " " + r + " ms " + fsw.ElapsedMilliseconds); if(!r.StartsWith("ok")) Drill(v, f.Name, 0); } } }
+					if(Environment.GetEnvironmentVariable("GRAPH_TEST") != null) GraphTest();
 					Console.WriteLine("SAVED after " + saveTries + " " + Fingerprint()); }
 				return "";
 			}
@@ -54,6 +59,17 @@ namespace RogueBasin{
 			return k;
 		}
 		public void Sleep(int ms){}
+		/// GRAPH_TEST=1 with SAVE=1: a saved, loaded and saved again game must give the same bytes.
+		static void GraphTest(){
+			var root = new object[]{ Game.Dungeon, Game.MessageQueue, Game.Random };
+			RvipGraph.Write(root); // generates the per-type methods
+			var clock = System.Diagnostics.Stopwatch.StartNew();
+			var first = RvipGraph.Write(root); long write = clock.ElapsedMilliseconds;
+			clock.Restart(); var copy = RvipGraph.Read(first); long read = clock.ElapsedMilliseconds;
+			var second = RvipGraph.Write(copy);
+			if(!first.AsSpan().SequenceEqual(second)) throw new InvalidOperationException("Save round trip changed the game state (" + first.Length + " and " + second.Length + " bytes)");
+			Console.WriteLine("Graph round trip passed: " + first.Length + " bytes, write " + write + " ms, read " + read + " ms");
+		}
 		static void BreachTest()
 		{
 			void Check(bool condition, string description)
@@ -129,6 +145,8 @@ namespace RogueBasin{
 			if(Environment.GetEnvironmentVariable("MSGS") != null){ int i = info.IndexOf("[2,1,"); string m = i < 0 ? "" : info.Substring(i); if(m != lastMsg && m != ""){ Console.WriteLine("MSG " + (Game.Dungeon?.Player?.LocationMap) + " " + m); } lastMsg = m; }
 			if(presents == 0 && Environment.GetEnvironmentVariable("LOADFP") != null) Console.WriteLine("LOADED " + Fingerprint());
 			last = (int[])cells.Clone(); lastInfo = info; presents++;
+			if(Environment.GetEnvironmentVariable("LOGS") != null && info.Contains("\"readLog\"")) Console.WriteLine("LOGVIEW " + info);
+			int snd = info.IndexOf(",\"sounds\":"); if(snd >= 0 && Environment.GetEnvironmentVariable("SOUNDS") != null) Console.WriteLine("SOUND " + info.Substring(snd + 10, info.IndexOf(']', snd) - snd - 9));
 			if(Environment.GetEnvironmentVariable("COVER") != null && Game.Dungeon?.Player != null) Cover(); }
 		/// RVIP stage 4: sprite coverage. Sprite id = Representation (a char); ids < 256 are the sheet's CP437 glyph rows,
 		/// >= 256 are pictures. Counts distinct kinds placed in the generated station, and every concrete Monster/Item/Feature
@@ -170,7 +188,6 @@ namespace RogueBasin{
 			return "fp " + p.Name + " L" + p.LocationLevel + " " + p.LocationMap + " hp" + p.Hitpoints + " mon" + d.Monsters.Count + " items" + d.Items.Count + " locks" + d.Locks.Count + " map" + h.ToString("x");
 		}
 		public void Beacon(string q){ Console.WriteLine("BEACON " + q); }
-		public void Sound(string name){ if(Environment.GetEnvironmentVariable("SOUNDS") != null) Console.WriteLine("SOUND " + name); }
 		public void FileChanged(string name){ Console.WriteLine("FILE " + name + (File.Exists(name) ? " " + new FileInfo(name).Length : " deleted")); }
 		public void Finish(int rc){
 			if(Game.Dungeon != null && Game.Dungeon.Player != null) try{ Console.WriteLine(Fingerprint()); }catch{}

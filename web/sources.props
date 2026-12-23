@@ -14,6 +14,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/ArrayCache.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/Config.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RvipSave.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RvipGraph.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RvipLogTerms.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/Creatures/AlertBot.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/Creatures/Captain.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/Creatures/CombatBot.cs" />

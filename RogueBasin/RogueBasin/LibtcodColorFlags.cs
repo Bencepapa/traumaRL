@@ -9,7 +9,13 @@ namespace RogueBasin
     {
         Color foregroundColor;
         Color backgroundColor;
-        Color transparentColor = Color.FromArgb(255, 0, 255);
+        static readonly Color transparentColor = Color.FromArgb(255, 0, 255);
+
+        /// <summary>
+        /// Colors as 0xRRGGBB. The background is -1 when it is transparent.
+        /// </summary>
+        internal readonly int ForegroundRgb;
+        internal readonly int BackgroundRgb;
 
         /// <summary>
         /// Foreground color only
@@ -19,6 +25,8 @@ namespace RogueBasin
         {
             this.foregroundColor = foregroundColor;
             this.backgroundColor = transparentColor;
+            ForegroundRgb = foregroundColor.ToArgb() & 0xFFFFFF;
+            BackgroundRgb = -1;
         }
 
         /// <summary>
@@ -28,6 +36,8 @@ namespace RogueBasin
         {
             this.foregroundColor = foregroundColor;
             this.backgroundColor = backgroundColor;
+            ForegroundRgb = foregroundColor.ToArgb() & 0xFFFFFF;
+            BackgroundRgb = backgroundColor.A == 0 || backgroundColor == transparentColor ? -1 : backgroundColor.ToArgb() & 0xFFFFFF;
         }
 
         public System.Drawing.Color ForegroundColor {

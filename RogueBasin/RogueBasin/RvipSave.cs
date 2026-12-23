@@ -1,7 +1,8 @@
 /* RVIP: save / resume (one slot, roguelike: deleted at death or win).
    Upstream's SaveGame() (XmlSerializer over SaveGameInfo) throws and misses TraumaRL state, so
    this writes the whole game state graph (Dungeon incl. player, levels, monsters, items, locks,
-   map info; the message queue; the RNG) with BinaryFormatter. Classes are not marked
+   map info; the message queue; the RNG). New saves use RvipGraph (RvipGraph.cs). The BinaryFormatter
+   code below only reads saves written before that. For those, classes are not marked
    [Serializable]: FieldSurrogate copies every instance field of any non-serializable type by
    reflection; delegates, HashSet/Dictionary and System.Type get their own surrogates
    (.NET 10 / browser-wasm can't write them directly). Written atomically (tmp + move). */
@@ -43,8 +44,7 @@ namespace RogueBasin
             string tmp = File + ".tmp";
             try
             {
-                using (var f = System.IO.File.Create(tmp))
-                    Formatter().Serialize(f, new object[] { Game.Dungeon, Game.MessageQueue, Game.Random });
+                System.IO.File.WriteAllBytes(tmp, RvipGraph.Write(new object[] { Game.Dungeon, Game.MessageQueue, Game.Random }));
                 System.IO.File.Move(tmp, File, true);
                 RvipInput.Backend.FileChanged(File);
                 return true;
@@ -57,19 +57,25 @@ namespace RogueBasin
             }
         }
 
+        /// Saves written before RvipGraph.
+        static object LoadBinaryFormatter(byte[] data)
+        {
+            Pending.Clear();
+            var g = Formatter().Deserialize(new MemoryStream(data));
+            foreach (var a in Pending) a();
+            Pending.Clear();
+            return g;
+        }
+
         public static bool Load()
         {
             try
             {
                 var timer = System.Diagnostics.Stopwatch.StartNew();
-                object[] g;
-                Pending.Clear();
-                using (var f = System.IO.File.OpenRead(File))
-                    g = (object[])Formatter().Deserialize(f);
-                long deserializeMs = timer.ElapsedMilliseconds;
-                foreach (var a in Pending) a();
-                Pending.Clear();
-                Console.WriteLine($"RVIP restored save: deserialize {deserializeMs} ms, fixups {timer.ElapsedMilliseconds - deserializeMs} ms");
+                byte[] data = System.IO.File.ReadAllBytes(File);
+                bool graph = RvipGraph.IsGraph(data);
+                var g = (object[])(graph ? RvipGraph.Read(data) : LoadBinaryFormatter(data));
+                Console.WriteLine($"RVIP restored {(graph ? "" : "old-format ")}save in {timer.ElapsedMilliseconds} ms");
                 Game.Dungeon = (Dungeon)g[0];
                 Game.MessageQueue = (MessageQueue)g[1];
                 Game.Random = (Random)g[2];

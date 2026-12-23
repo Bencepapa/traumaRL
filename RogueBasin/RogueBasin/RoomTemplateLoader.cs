@@ -39,7 +39,10 @@ namespace RogueBasin
         {
             get
             {
-                //Calculate (could cache)
+                //The terrain never changes after construction
+                if (potentialDoors != null)
+                    return potentialDoors;
+
                 List<PotentialDoor> doors = new List<PotentialDoor>();
 
                 for (int i = 0; i < Height; i++)
@@ -53,9 +56,12 @@ namespace RogueBasin
                         }
                     }
                 }
+                potentialDoors = doors;
                 return doors;
             }
         }
+
+        [System.NonSerialized] private List<PotentialDoor> potentialDoors;
 
         public RoomTemplate(RoomTemplateTerrain[,] terrain)
         {

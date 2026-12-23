@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Text;
 namespace RogueBasin{
 	[System.Serializable] class MapRendererSDLDotNet : IMapRenderer{
@@ -31,12 +32,21 @@ namespace RogueBasin{
 			int layerIndex = 0;
 			foreach(TileEngine.TileLayer layer in map.Layer){
 				bool isTargeting = layerIndex++ == (int)Screen.TileLevel.TargettingUI;
+				if(!layer.Used) continue;
+				var tiles = layer.Cells;
 				for(int y = off.y; y <= maxR; y++)
 					for(int x = off.x; x <= maxC; x++){
-						TileEngine.TileCell c = layer.Rows[y].Columns[x];
-						if(c.TileID == -1) continue;
+						TileEngine.TileCell c = tiles[y * map.Columns + x];
+						int id = c.TileID;
+						if(id == -1) continue;
+						var f = c.TileFlag as LibtcodColorFlags;
+						if(debug == null && !isTargeting){
+							if(f == null) DrawSprite(id, vp.X + (x - off.x), vp.Y + (y - off.y), 0xFFFFFF, -1);
+							else DrawSprite(id, vp.X + (x - off.x), vp.Y + (y - off.y), f.ForegroundRgb, f.BackgroundRgb);
+							continue;
+						}
 						Color fg = Color.White, bg = transparent;
-						if(c.TileFlag is LibtcodColorFlags f){ fg = f.ForegroundColor; bg = f.BackgroundColor; }
+						if(f != null){ fg = f.ForegroundColor; bg = f.BackgroundColor; }
 						if(debug != null && x - off.x == debug.x && y - off.y == debug.y)
 							tileLayers.Add($"{{\"layer\":{Json(((Screen.TileLevel)(layerIndex - 1)).ToString())},\"sprite\":{c.TileID},\"foreground\":{Json(ColorHex(fg))},\"background\":{Json(bg == transparent || bg.A == 0 ? "transparent" : ColorHex(bg))}}}");
 						if(isTargeting) targeting.Add($"[{x - off.x},{y - off.y},{c.TileID},{Rgb(fg)},{(bg == transparent ? -1 : Rgb(bg))}]");
@@ -44,14 +54,16 @@ namespace RogueBasin{
 					}
 			}
 		}
-		void DrawSprite(int id, int x, int y, Color fg, Color bg){
+		void DrawSprite(int id, int x, int y, Color fg, Color bg){ DrawSprite(id, x, y, Rgb(fg), bg == transparent || bg.A == 0 ? -1 : Rgb(bg)); }
+		void DrawSprite(int id, int x, int y, int fg, int bg){ //bg -1: transparent
 			if(x < 0 || y < 0 || x >= Cols || y >= Rows) return;
+			int[] Cells = MapRendererSDLDotNet.Cells;
 			int o = (x + y * Cols) * CELL, n = Cells[o];
-			bool opaque = bg != transparent && bg.A != 0;
+			bool opaque = bg >= 0;
 			if(opaque) n = 0;
 			if(n == LAYERS){ Array.Copy(Cells, o + 4, Cells, o + 1, (LAYERS - 1) * 3); n--; }
 			int p = o + 1 + n * 3;
-			Cells[p] = id; Cells[p + 1] = Rgb(fg); Cells[p + 2] = opaque ? Rgb(bg) : -1;
+			Cells[p] = id; Cells[p + 1] = fg; Cells[p + 2] = bg;
 			Cells[o] = n + 1;
 		}
 		public void Sleep(ulong ms){}
@@ -145,9 +157,13 @@ namespace RogueBasin{
 			if(hasAlertPings) sb.Append(",\"alertPings\":[").Append(string.Join(",", alertPings)).Append(']');
 			bullets.Clear();
 			alertPings.Clear();
+			bool hasSounds = RvipInput.Sounds.Count > 0;
+			if(hasSounds) sb.Append(",\"sounds\":[").Append(string.Join(",", RvipInput.Sounds.ConvertAll(Json))).Append(']');
+			RvipInput.Sounds.Clear();
+			sb.Append(",\"camera\":").Append(Screen.RvipCameraRequest);
 			sb.Append('}');
 			string info = sb.ToString();
-			if(!hasBullets && !hasAlertPings && info == lastInfo && Cells.AsSpan().SequenceEqual(lastCells)) return;
+			if(!hasBullets && !hasAlertPings && !hasSounds && info == lastInfo && Cells.AsSpan().SequenceEqual(lastCells)) return;
 			lastInfo = info; if(lastCells.Length != Cells.Length) lastCells = new int[Cells.Length]; Cells.CopyTo(lastCells, 0);
 			RvipInput.Backend.Present(Cells, info);
 		}
@@ -164,7 +180,8 @@ namespace RogueBasin{
 					if(j > 0) sb.Append(',');
 					sb.Append(Json(scr.RvipLogLines[j]));
 				}
-				sb.Append(']');
+				sb.Append("],\"logTerms\":[").Append(string.Join(",", RvipLogTerms.All(Game.Dungeon)
+					.Select(term => $"[{Json(term.Key)},{Rgb(term.Value)}]"))).Append(']');
 			}
 			if(scr.RvipSceneLines != null){
 				sb.Append(",\"sceneTitle\":").Append(Json(scr.RvipSceneTitle));
@@ -233,6 +250,8 @@ namespace RogueBasin{
 				if(!full){
 					var origin = scr.RvipMapOrigin;
 					sb.Append(",\"mapOrigin\":[").Append(origin.x).Append(',').Append(origin.y).Append(',').Append(scr.LevelToDisplay).Append(']');
+					var shown = Game.Dungeon.Levels[scr.LevelToDisplay];
+					sb.Append(",\"mapSize\":[").Append(shown.width).Append(',').Append(shown.height).Append(']');
 					sb.Append(",\"aimMode\":").Append(Json(scr.RvipReviewingRun ? "" : Game.Base.RvipAimMode));
 					var dungeon = Game.Dungeon;
 					var player = dungeon.Player;

@@ -48,6 +48,11 @@ namespace RogueBasin
             LoadNameDatabase();
         }
 
+        public List<string> CrewNames
+        {
+            get { return femaleFirst.Concat(maleFirst).Concat(allLast).Distinct().ToList(); }
+        }
+
         private void LoadNameDatabase()
         {
             Assembly _assembly = Assembly.GetExecutingAssembly();

@@ -1985,6 +1985,7 @@ namespace RogueBasin
             }
 
             //Actually do throwing action
+            RvipInput.Sound("throw");
             Point destinationSq = toThrow.ThrowItem(target);
 
             //Remove stealth
@@ -2083,6 +2084,13 @@ namespace RogueBasin
             else GetTargetFromPlayer(preferredTarget, targetType, range, spreadAngle, 'f', currentFOV);
         }
 
+        static string FireSound(Item weapon)
+        {
+            if (weapon is Items.Shotgun || weapon is Items.HeavyShotgun) return "shotgun";
+            if (weapon is Items.Laser || weapon is Items.HeavyLaser) return "laser";
+            return weapon is Items.AssaultRifle ? "rifle" : "fire";
+        }
+
         private bool FireTargettedWeapon(Point target) {
 
             Dungeon dungeon = Game.Dungeon;
@@ -2121,7 +2129,7 @@ namespace RogueBasin
             }
 
             //Actually do firing action
-            RvipInput.Sound("fire"); //RVIP 6 (before the shot, so hit/kill follow it)
+            RvipInput.Sound(FireSound(weaponI)); //RVIP 6 (before the shot, so hit/kill follow it)
             bool success = weapon.FireItem(target);
 
             if (success)

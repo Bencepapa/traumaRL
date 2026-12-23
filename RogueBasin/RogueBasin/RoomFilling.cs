@@ -9,8 +9,6 @@ namespace RogueBasin
     {
         RoomTemplate template;
         PathingMap thisMap;
-        HashSet<Point> foundPathablePoints;
-        bool result;
 
         public RoomFilling(RoomTemplate template)
         {
@@ -65,79 +63,53 @@ namespace RogueBasin
             }
         }
 
+        /// <summary>
+        /// True if every walkable square can be reached from every other one in 4 directions
+        /// </summary>
         public bool IsConnected()
         {
-            HashSet<Point> allPathablePoints = new HashSet<Point>();
-            foundPathablePoints = new HashSet<Point>();
+            int width = thisMap.Width, height = thisMap.Height, start = -1, remaining = 0;
+            var open = new bool[width * height];
 
-            for (int i = 0; i < thisMap.Width; i++)
+            for (int i = 0; i < width; i++)
             {
-                for (int j = 0; j < thisMap.Height; j++)
+                for (int j = 0; j < height; j++)
                 {
-                    if(CountsAsWalkable(thisMap.getCell(i, j)))
-                        allPathablePoints.Add(new Point(i, j));
+                    if (!CountsAsWalkable(thisMap.getCell(i, j)))
+                        continue;
+
+                    open[i * height + j] = true;
+                    start = i * height + j;
+                    remaining++;
                 }
             }
 
-            if(allPathablePoints.Count() == 0)
+            if (remaining == 0)
                 return true;
 
-            Stack<Point> workNodes = new Stack<Point>();
+            var workNodes = new int[remaining];
+            int count = 0;
 
-            workNodes.Push(allPathablePoints.First());
-
-            while (workNodes.Count() > 0)
+            void Visit(int node)
             {
-                var thisNode = workNodes.Pop();
-                if (CountsAsWalkable(thisMap.getCell(thisNode.x, thisNode.y)))
-                {
-                    foundPathablePoints.Add(thisNode);
-                    var neighbours = Get4WayNeighbours(thisNode);
-                    foreach (var p in neighbours)
-                        workNodes.Push(p);
-                }
+                if (!open[node])
+                    return;
+                open[node] = false;
+                workNodes[count++] = node;
             }
 
-            if (allPathablePoints.Intersect(foundPathablePoints).Count() == allPathablePoints.Count())
-                return true;
+            Visit(start);
+            //The array holds every node found so far, so it is also the work queue
+            for (int next = 0; next < count; next++)
+            {
+                int node = workNodes[next], y = node % height;
+                if (node >= height) Visit(node - height);
+                if (node < (width - 1) * height) Visit(node + height);
+                if (y > 0) Visit(node - 1);
+                if (y < height - 1) Visit(node + 1);
+            }
 
-            return false;
-        }
-
-        private List<Point> Get8WayNeighbours(Point origin)
-        {
-            var toRet = new List<Point>();
-
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(-1, -1)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(-1, 0)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(-1, 1)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(0, -1)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(0, 1)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(1, -1)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(1, 0)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(1, 1)));
-
-            return toRet;
-        }
-
-        private List<Point> Get4WayNeighbours(Point origin)
-        {
-            var toRet = new List<Point>();
-
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(-1, 0)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(0, -1)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(0, 1)));
-            toRet.AddRange(ReturnNeighbourIfValid(origin + new Point(1, 0)));
-
-            return toRet;
-        }
-
-        private IEnumerable<Point> ReturnNeighbourIfValid(Point p)
-        {
-            if (p.x >= 0 && p.y >= 0 && p.x < thisMap.Width && p.y < thisMap.Height &&
-                !foundPathablePoints.Contains(p))
-                return new List<Point> { p };
-            return new List<Point>();
+            return count == remaining;
         }
 
         private bool CountsAsWalkable(PathingTerrain terrain) {

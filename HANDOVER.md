@@ -2,6 +2,18 @@
 
 ## RVIP progress
 
+- **Speed, sound and logs (2026-12).**
+  - Saves use `RvipGraph.cs` (magic `TRS2`: type table with field names, so added or removed fields are tolerated); old
+    BinaryFormatter saves still load, once, slowly. wasm: save ~1 s (was ~5 s), load ~1 s (was ~5.5 s), 2 MB (was 3.7 MB).
+  - Map frame: the game draws the window plus a margin (`RvipView w,h,marginX,marginY`): 5 cells for scrolling, plus what the
+    fisheye pulls in. While scrolling, the page moves this frame at once and sends one `RvipCamera` request at a time; the
+    frame that answers it carries its number (`camera`). `RvipInput.NextKey` drains page messages without waiting, then redraws.
+  - `trauma.js` keeps the map in the `mapTiles` canvas and redraws only cells that changed.
+  - Sounds travel in the frame's JSON (`sounds`) and are played by `playSounds`: no queue, impacts wait for the bullet to land,
+    anything that cannot be heard now is dropped. `../rvip-sound.js` is no longer used. Effects: `make-sounds.py`.
+  - Log words get their color from `RvipLogTerms.cs` (key cards: the color of their lock). Crew names: `DungeonInfo.CrewNames`.
+  - World generation: potential doors are cached in `RoomTemplate`; `RoomFilling.IsConnected` is an array flood fill.
+  - Native checks: `SAVE=1 GRAPH_TEST=1` (round trip), `LOGS=1 SCRIPT=____L__` or `SCRIPT=____C__` (log view), `SOUNDS=1`.
 - **Local finish (Mac): done and deployed.** All stages 1–9 are live at https://ruzzoli.de/roguelikes/traumarl/.
   - Map view follows the Map window: page key `RvipView w,h` (cells that fit at the current zoom; 37×27 in
     one-window mode) → `Screen.RvipSetView` moves the map to x=61 (right of the 60-col screen), renderer buffer
@@ -104,7 +116,7 @@
     Stage-4 top-right A−/A+ bar removed.
   - Settings: IndexedDB database `/traumarl/files` (`RvipApp.dir + '/files'`), key
     `web-layout.json` = `{wm, face}`; no localStorage. Written on change (300 ms debounce) and on `pagehide`.
-  - **Saves: one slot, resume on reload** (`RogueBasin/RogueBasin/RvipSave.cs`). Upstream's XmlSerializer
+  - **Saves: one slot, resume on reload** (`RogueBasin/RogueBasin/RvipSave.cs`; format since replaced, see "Speed, sound and logs"). Upstream's XmlSerializer
     `SaveGame()` stays dead. RvipSave writes `{Game.Dungeon, Game.MessageQueue, Game.Random}` whole with
     BinaryFormatter (NuGet `System.Runtime.Serialization.Formatters` + `EnableUnsafeBinaryFormatterSerialization`
     in `web/sources.props`; `TraumaWeb.csproj` drops the runtime pack's throwing stub — `rm -rf web/wasm/obj`

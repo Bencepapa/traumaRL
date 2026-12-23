@@ -297,12 +297,19 @@ namespace RogueBasin {
         public System.Drawing.Rectangle RvipStatsRect { get { return new System.Drawing.Rectangle(statsDisplayTopLeft.x + 1, statsDisplayTopLeft.y, statsDisplayBotRight.x - statsDisplayTopLeft.x, statsDisplayBotRight.y - statsDisplayTopLeft.y + 1); } }
         public System.Drawing.Rectangle RvipMsgRect { get { return new System.Drawing.Rectangle(msgDisplayTopLeft.x, msgDisplayTopLeft.y, msgDisplayBotRight.x - msgDisplayTopLeft.x + 1, msgDisplayNumLines); } }
 
-        //RVIP: the web page sizes the map view to its Map window (key "RvipView" w,h). The game's own
-        //37x27 layout stays for one-window mode; any other size puts the map right of the 60-column
-        //screen so it never overlaps the stats/message areas, and the renderer's buffer grows to fit.
-        public void RvipSetView(int w, int h)
+        //Cells around the visible map that the page draws only while it scrolls or bends the map (fisheye)
+        int viewMarginX, viewMarginY;
+        /// Number of the last RvipCamera request that reached the view; the page sees which of its scroll steps is drawn.
+        public static int RvipCameraRequest { get; private set; }
+
+        //RVIP: the web page sizes the map view to its Map window (key "RvipView" w,h and the margin included
+        //in them). The game's own 37x27 layout is only the start-up size; any other size puts the map right
+        //of the 60-column screen so it never overlaps the stats/message areas, and the renderer's buffer grows to fit.
+        public void RvipSetView(int w, int h, int marginX = 0, int marginY = 0)
         {
-            w = Math.Max(5, Math.Min(w, 200)); h = Math.Max(5, Math.Min(h, 150));
+            w = Math.Max(5, Math.Min(w, 320)); h = Math.Max(5, Math.Min(h, 200));
+            viewMarginX = Math.Max(0, Math.Min(marginX, (w - 1) / 2));
+            viewMarginY = Math.Max(0, Math.Min(marginY, (h - 1) / 2));
             if (w == ViewableWidth && h == ViewableHeight) return;
             bool own = w == 37 && h == 27;
             mapTopLeftBase = own ? new Point(2, 6) : new Point(61, 1);
@@ -315,13 +322,14 @@ namespace RogueBasin {
             NeedsUpdate = true;
         }
 
-        public void RvipSetCamera(int width, int height, int x, int y, int level)
+        public void RvipSetCamera(int width, int height, int marginX, int marginY, int x, int y, int level, int request)
         {
+            RvipCameraRequest = request;
+            NeedsUpdate = true;
             if (Game.Dungeon?.Player == null || LevelToDisplay != level) return;
-            RvipSetView(width, height);
+            RvipSetView(width, height, marginX, marginY);
             viewTL = new Point(x, y);
             RestrictViewpointToMap();
-            NeedsUpdate = true;
         }
 
         //Setup the screen
@@ -544,23 +552,23 @@ namespace RogueBasin {
         {
             Map mapToDisplay = Game.Dungeon.Levels[LevelToDisplay];
 
-            var minX = 1 - ViewableWidth;
+            var minX = 1 - ViewableWidth + viewMarginX;
 
             if (viewTL.x < minX)
                 viewTL = new Point(minX, viewTL.y);
 
-            var minY = 1 - ViewableHeight;
+            var minY = 1 - ViewableHeight + viewMarginY;
 
             if (viewTL.y < minY)
                 viewTL = new Point(viewTL.x, minY);
 
             //Player will centre screen, so this can't just be width - ViewableWidth
-            var maxX = mapToDisplay.width - 1;
+            var maxX = mapToDisplay.width - 1 - viewMarginX;
 
             if (viewTL.x > maxX)
                 viewTL = new Point(maxX, viewTL.y);
 
-            var maxY = mapToDisplay.height - 1;
+            var maxY = mapToDisplay.height - 1 - viewMarginY;
 
             if (viewTL.y > maxY)
                 viewTL = new Point(viewTL.x, maxY);
@@ -2698,6 +2706,8 @@ namespace RogueBasin {
 
 
 
+        static readonly Dictionary<int, TileEngine.TileCell> terrainCells = new Dictionary<int, TileEngine.TileCell>();
+
         private void DrawMap(int level, List<Map> maps)
         {
             var map = maps[level];
@@ -2721,12 +2731,32 @@ namespace RogueBasin {
             //not appropriate with viewport approach
             mapTopLeft = mapTopLeftBase;
 
-            for (int i = 0; i < map.width; i++)
+            var terrainLayer = tileMapLayer(TileLevel.Terrain);
+            bool seeMonsterFOV = Game.Dungeon.Player.IsEffectActive(typeof(PlayerEffects.SeeFOV));
+            bool plainTerrain = !DebugMode && !seeMonsterFOV && ShowRoomNumbering == 0;
+            int firstX = Math.Max(0, viewTL.x), endX = Math.Min(map.width, viewTL.x + ViewableWidth);
+            int firstY = Math.Max(0, viewTL.y), endY = Math.Min(map.height, viewTL.y + ViewableHeight);
+
+            for (int i = firstX; i < endX; i++)
             {
-                for (int j = 0; j < map.height; j++)
+                for (int j = firstY; j < endY; j++)
                 {
-                    int screenX = mapTopLeft.x + i;
-                    int screenY = mapTopLeft.y + j;
+                    //The look of a plain square depends only on these values, so its cell is made once and shared
+                    int terrainKey = -1;
+                    if (plainTerrain)
+                    {
+                        var square = map.mapSquares[i, j];
+                        if (square.Terrain != MapTerrain.Literal)
+                        {
+                            int sight = square.InPlayerFOV || SeeAllMap ? 0 : square.SeenByPlayer ? 1 : 2;
+                            terrainKey = ((int)square.Terrain << 11) | ((int)square.BreachedWallTerrain << 3) | (sight << 1) | (LegacyColorShading ? 1 : 0);
+                            if (terrainCells.TryGetValue(terrainKey, out var known))
+                            {
+                                terrainLayer.Set((j - viewTL.y) * ViewableWidth + i - viewTL.x, known);
+                                continue;
+                            }
+                        }
+                    }
 
                     char screenChar;
                     System.Drawing.Color baseDrawColor;
@@ -2848,18 +2878,15 @@ namespace RogueBasin {
                         }
                     }
 
-                    if (Game.Dungeon.Player.IsEffectActive(typeof(PlayerEffects.SeeFOV)) && map.mapSquares[i, j].InMonsterFOV)
+                    if (seeMonsterFOV && map.mapSquares[i, j].InMonsterFOV)
                     {
                         drawColor = ColorInterpolate(baseDrawColor, System.Drawing.Color.Green, 0.7);
                     }
 
-                    Point mapTerrainLoc = new Point(i, j);
-
-                    if (isViewVisible(mapTerrainLoc))
-                    {
-                        tileMapLayer(TileLevel.Terrain)[ViewRelative(mapTerrainLoc)] = new TileEngine.TileCell(screenChar);
-                        tileMapLayer(TileLevel.Terrain)[ViewRelative(mapTerrainLoc)].TileFlag = new LibtcodColorFlags(drawColor);
-                    }
+                    var cell = new TileEngine.TileCell(screenChar) { TileFlag = new LibtcodColorFlags(drawColor) };
+                    if (terrainKey >= 0)
+                        terrainCells[terrainKey] = cell;
+                    terrainLayer.Set((j - viewTL.y) * ViewableWidth + i - viewTL.x, cell);
                 }
             }
 
@@ -3355,6 +3382,10 @@ namespace RogueBasin {
 
             var animationChangeOccurred = false;
             var animationLayer = tileMapLayer(TileLevel.Animations);
+            if (!animationLayer.Used)
+                return false;
+
+            bool running = false;
 
             for (int i = 0; i < tileMap.Rows; i++)
             {
@@ -3365,6 +3396,7 @@ namespace RogueBasin {
                     if (thisCell.TileID == -1)
                         continue;
 
+                    running = true;
                     TileEngine.Animation cellAnimation = thisCell.Animation;
 
                     if (cellAnimation == null)
@@ -3382,6 +3414,9 @@ namespace RogueBasin {
                     }
                 }
             }
+
+            if (!running)
+                animationLayer.Clear();
 
             return animationChangeOccurred;
 
@@ -3425,8 +3460,11 @@ namespace RogueBasin {
             //Calculate and draw the line overlay
 #if WEB
             if (originCreature.LocationLevel == target.LocationLevel && originCreature.LocationMap != target.LocationMap)
+            {
+                if (originCreature is Monster) RvipInput.Sound("enemyfire");
                 MapRendererSDLDotNet.QueueBullet(Game.Dungeon, originCreature.LocationLevel,
                     originCreature.LocationMap, target.LocationMap, color);
+            }
 #else
             DrawPathLine(TileLevel.Animations, originCreature.LocationMap, target.LocationMap, color, System.Drawing.Color.Black);
 #endif

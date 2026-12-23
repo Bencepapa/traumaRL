@@ -26,6 +26,8 @@ namespace RogueBasin.Locks
             this.idToReport = door.Id;
         }
 
+        public string KeyDescription { get { return idToReport; } }
+
         public override bool OpenLock(Player player)
         {
             bool canDoorBeOpened = CanDoorBeOpenedWithClues(player);

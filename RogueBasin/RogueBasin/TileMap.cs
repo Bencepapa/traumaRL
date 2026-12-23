@@ -5,30 +5,23 @@ using RogueBasin;
 
 namespace TileEngine
 {
+    /// <summary>
+    /// One row of a layer: a view on the layer's cells.
+    /// </summary>
     [System.Serializable] class TileRow
     {
-        List<TileCell> columns;
+        readonly TileLayer layer;
+        readonly int start;
 
-        /// <summary>
-        /// Build a row of numColumn columns. Current implementation is non-resizable, so out-of-bounds access throws an exception
-        /// </summary>
-        /// <param name="numColumns"></param>
-        public TileRow(int numColumns)
+        public TileRow(TileLayer layer, int start)
         {
-            columns = new List<TileCell>(numColumns);
-
-            for (int i = 0; i < numColumns; i++)
-            {
-                columns.Add(new TileCell());
-            }
+            this.layer = layer;
+            this.start = start;
         }
 
-        public List<TileCell> Columns
+        public TileRow Columns
         {
-            get
-            {
-                return columns;
-            }
+            get { return this; }
         }
 
         /// <summary>
@@ -36,36 +29,58 @@ namespace TileEngine
         /// </summary>
         public TileCell this[int index]
         {
-
-            get
-            {
-                return columns[index];
-            }
-            set
-            {
-                columns[index] = value;
-            }
+            get { return layer.Cells[start + index]; }
+            set { layer.Set(start + index, value); }
         }
     }
 
+    /// <summary>
+    /// Cells of one layer, row by row. Untouched cells share one empty cell, so clearing allocates nothing.
+    /// To change a cell assign a new TileCell; never modify one read from an empty position.
+    /// </summary>
     [System.Serializable] class TileLayer
     {
-        List<TileRow> rows;
+        static readonly TileCell empty = new TileCell();
+
+        internal readonly TileCell[] Cells;
+        readonly int numColumns;
+        readonly TileRow[] rows;
+
+        /// <summary>
+        /// False when nothing was drawn on the layer since it was last cleared
+        /// </summary>
+        public bool Used { get; private set; }
 
         /// <summary>
         /// Build a layer of numRows x numColumn cells. Current implementation is non-resizable, so out-of-bounds access throws an exception
         /// </summary>
         public TileLayer(int numRows, int numColumns)
         {
-            rows = new List<TileRow>();
+            this.numColumns = numColumns;
+            Cells = new TileCell[numRows * numColumns];
+            Array.Fill(Cells, empty);
+            rows = new TileRow[numRows];
 
             for (int i = 0; i < numRows; i++)
             {
-                rows.Add(new TileRow(numColumns));
+                rows[i] = new TileRow(this, i * numColumns);
             }
         }
 
-        public List<TileRow> Rows
+        internal void Set(int index, TileCell cell)
+        {
+            Cells[index] = cell;
+            Used = true;
+        }
+
+        public void Clear()
+        {
+            if (!Used) return;
+            Array.Fill(Cells, empty);
+            Used = false;
+        }
+
+        public TileRow[] Rows
         {
             get
             {
@@ -78,14 +93,9 @@ namespace TileEngine
         /// </summary>
         public TileRow this[int index]
         {
-
             get
             {
                 return rows[index];
-            }
-            set
-            {
-                rows[index] = value;
             }
         }
 
@@ -94,15 +104,8 @@ namespace TileEngine
         /// </summary>
         public TileCell this[Point p]
         {
-
-            get
-            {
-                return rows[p.y][p.x];
-            }
-            set
-            {
-                rows[p.y][p.x] = value;
-            }
+            get { return Cells[p.y * numColumns + p.x]; }
+            set { Set(p.y * numColumns + p.x, value); }
         }
     }
 
@@ -180,12 +183,12 @@ namespace TileEngine
         /// <param name="layerIndex"></param>
         public void ClearLayer(int layerIndex)
         {
-            layers[layerIndex] = new TileLayer(numRows, numColumns);
+            layers[layerIndex].Clear();
         }
 
         public void ClearLayer(RogueBasin.Screen.TileLevel level)
         {
-            layers[(int)level] = new TileLayer(numRows, numColumns);
+            layers[(int)level].Clear();
         }
     }
 }

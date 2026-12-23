@@ -125,6 +125,10 @@ namespace RogueBasin
 
         Dictionary<int, string> levelNaming = new Dictionary<int, string>();
 
+        /// Names the station logs draw from (null in runs saved before this was kept)
+        public List<string> CrewNames { get { return crewNames; } set { crewNames = value; } }
+        [System.Runtime.Serialization.OptionalField] List<string> crewNames;
+
 
         //public List<bool> level3UniqueStatus;
         //public List<bool> level4UniqueStatus;
@@ -2675,7 +2679,7 @@ namespace RogueBasin
         /// <param name="originMonster"></param>
         public void DoGrenadeExplosion(int level, Point locationMap, double size, int damage, Monster originMonster, int structureDamage = 0)
         {
-            RvipInput.Sound("explosion");
+            if (level == player.LocationLevel) RvipInput.Sound("explosion");
             //Work out grenade splash and damage
             List<Point> grenadeAffects = GetPointsForGrenadeTemplate(locationMap, level, size);
 
@@ -2737,7 +2741,7 @@ namespace RogueBasin
             //We can't take the monster out of the collection directly since we might still be iterating through them
             //Instead set a flag on the monster and remove it after all turns are complete
             monster.Alive = false;
-            RvipInput.Sound("kill"); //RVIP 6
+            if (!autoKill && monster.LocationLevel == player.LocationLevel) RvipInput.Sound("kill"); //RVIP 6
 
             //Remove all existing effects
             monster.RemoveAllEffects();
