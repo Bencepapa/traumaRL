@@ -184,19 +184,24 @@ function onKey(e) {
 }
 
 /* ---------- sprites ---------- */
+const debrisPixels = {
+	1024: [[2, 12, 2], [4, 11, 1], [6, 13, 3], [8, 12, 1], [10, 11, 2], [12, 13, 1]], // breached wall
+	1025: [[3, 5, 1], [9, 6, 1], [5, 8, 2], [6, 9, 1], [10, 9, 2], [2, 10, 1], [8, 11, 1], [11, 12, 1]]
+};
 function sprite(id, fg, bg) {
 	const k = id + ':' + fg + ':' + bg;
 	let c = cache.get(k);
 	if (c) return c;
 	c = document.createElement('canvas'); c.width = c.height = SPR;
 	const g = c.getContext('2d'), sx = (id % 16) * SPR, sy = Math.floor(id / 16) * SPR;
-	if (id === 1024) {
+	const debris = debrisPixels[id];
+	if (debris) {
 		if (bg >= 0) {
 			g.fillStyle = '#' + bg.toString(16).padStart(6, '0');
 			g.fillRect(0, 0, SPR, SPR);
 		}
 		g.fillStyle = '#' + fg.toString(16).padStart(6, '0');
-		for (const [x, y, width] of [[2, 12, 2], [4, 11, 1], [6, 13, 3], [8, 12, 1], [10, 11, 2], [12, 13, 1]])
+		for (const [x, y, width] of debris)
 			g.fillRect(x, y, width, 1);
 		cache.set(k, c);
 		return c;
@@ -224,6 +229,7 @@ function icon(id, fg) {
 }
 
 const bulletEffects = [];
+const alertPings = [];
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function readMapTile(frame, cells, level, x, y) {
 	if (!cells || frame.full || frame.mapOrigin?.[2] !== level) return null;
@@ -313,6 +319,48 @@ function drawBulletEffects(g, cell, map) {
 
 const continuousLines = () => L.continuousLines !== false;
 const mapMarkers = () => L.mapMarkers === true;
+
+function drawAlertPings(g, cell, map) {
+	const now = performance.now();
+	const [ox, oy, level] = map.origin;
+	const still = reduceMotion.matches;
+	const duration = still ? 240 : 400;
+	const { offsetX, offsetY, mapWidth, mapHeight } = map;
+	g.save();
+	g.beginPath();
+	g.rect(offsetX * cell, offsetY * cell, mapWidth * cell, mapHeight * cell);
+	g.clip();
+	for (let i = alertPings.length - 1; i >= 0; i--) {
+		const { ping, start } = alertPings[i];
+		const [pingLevel, x, y, glyph, color] = ping;
+		const elapsed = now - start;
+		if (pingLevel !== level || elapsed >= duration) {
+			alertPings.splice(i, 1);
+			continue;
+		}
+		const col = x - ox + offsetX, row = y - oy + offsetY;
+		g.globalAlpha = still ? .85 : Math.min(.9, (duration - elapsed) / 75);
+		if (continuousLines()) {
+			const radius = still ? .7 : 4 - 3.45 * Math.min(elapsed / 325, 1);
+			g.strokeStyle = hex(color);
+			g.lineWidth = Math.max(1, cell / SPR);
+			g.beginPath();
+			g.arc((col + .5) * cell, (row + .5) * cell, radius * cell, 0, Math.PI * 2);
+			g.stroke();
+		} else {
+			const radius = still ? 1 : Math.max(1, 4 - Math.floor(elapsed / 85));
+			const tile = sprite(glyph, color, -1);
+			for (let dy = -radius; dy <= radius; dy++) {
+				for (let dx = -radius; dx <= radius; dx++) {
+					if (Math.round(Math.hypot(dx, dy)) !== radius) continue;
+					drawMapTile(g, tile, (col + dx) * cell, (row + dy) * cell, cell);
+				}
+			}
+		}
+	}
+	g.restore();
+	if (alertPings.length) redraw();
+}
 
 function drawMapAnnotations(g, cell, map) {
 	const [ox, oy] = map.origin;
@@ -537,6 +585,7 @@ function draw() {
 	if (drawnMap) {
 		drawMapAnnotations(g, cell, drawnMap);
 		if (bulletEffects.length) drawBulletEffects(g, cell, drawnMap);
+		if (alertPings.length) drawAlertPings(g, cell, drawnMap);
 	}
 	/* the game centres its own viewport on the hero: the page centres that viewport in the window
 	   (scrolls it when the window is smaller, clamped at the edges) */
@@ -1474,8 +1523,16 @@ async function main() {
 			scr = m.cells;
 			try { info = JSON.parse(m.info); } catch (err) { console.error('info', err); return; }
 			if (!app.running && !ended) { app.running = window.trauma.running = true; app.status(''); $('game').hidden = false; wm.apply(); }
-			if (info.full || info.readLog || info.sceneLines) bulletEffects.length = 0;
-			else queueBulletEffects(info.bullets, previousInfo, previousCells);
+			if (info.full || info.readLog || info.sceneLines) {
+				bulletEffects.length = 0;
+				alertPings.length = 0;
+			} else {
+				queueBulletEffects(info.bullets, previousInfo, previousCells);
+				if (info.alertPings?.length) {
+					const start = performance.now();
+					for (const ping of info.alertPings) alertPings.push({ ping, start });
+				}
+			}
 			update(info); redraw();
 		}
 		else if (m.t === 'started') app.status(sav ? 'Loading the saved run…' : 'Generating the station…');
