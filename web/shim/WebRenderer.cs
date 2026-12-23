@@ -69,8 +69,6 @@ namespace RogueBasin{
 			}
 			bullets.Add(shot.Append(']').ToString());
 		}
-		static readonly HashSet<MapTerrain> wallTerrains = new HashSet<MapTerrain>(
-			System.Linq.Enumerable.Where(Enum.GetValues<MapTerrain>(), t => t.ToString().Contains("Wall")));
 		static bool IsDoor(MapTerrain t) => t == MapTerrain.ClosedDoor || t == MapTerrain.OpenDoor
 			|| t == MapTerrain.ClosedLock || t == MapTerrain.OpenLock;
 		static string Architecture(Map map, Point origin, Rectangle viewport, bool reveal)
@@ -79,7 +77,8 @@ namespace RogueBasin{
 			bool Known(int x, int y) => InBounds(x, y)
 				&& (reveal || map.mapSquares[x, y].SeenByPlayer || map.mapSquares[x, y].InPlayerFOV);
 			bool Joins(int x, int y) => InBounds(x, y)
-				&& (wallTerrains.Contains(map.mapSquares[x, y].Terrain) || IsDoor(map.mapSquares[x, y].Terrain));
+				&& (Dungeon.IsWallTerrain(map.mapSquares[x, y].Terrain) || IsDoor(map.mapSquares[x, y].Terrain)
+					|| map.mapSquares[x, y].BreachedWallTerrain != MapTerrain.Void);
 			var layout = new StringBuilder(viewport.Width * viewport.Height);
 			for (int y = origin.y; y < origin.y + viewport.Height; y++)
 				for (int x = origin.x; x < origin.x + viewport.Width; x++)
@@ -87,7 +86,7 @@ namespace RogueBasin{
 					if (!Known(x, y)) { layout.Append('.'); continue; }
 					var terrain = map.mapSquares[x, y].Terrain;
 					bool door = IsDoor(terrain);
-					if (!door && !wallTerrains.Contains(terrain)) { layout.Append('.'); continue; }
+					if (!door && !Dungeon.IsWallTerrain(terrain)) { layout.Append('.'); continue; }
 					int mask = (Joins(x, y - 1) ? 1 : 0) | (Joins(x + 1, y) ? 2 : 0)
 						| (Joins(x, y + 1) ? 4 : 0) | (Joins(x - 1, y) ? 8 : 0);
 					layout.Append((door ? "ABCDEFGHIJKLMNOP" : "0123456789abcdef")[mask]);
@@ -103,6 +102,8 @@ namespace RogueBasin{
 				.Append(Json(dungeon.DungeonInfo.LookupMissionName(level)))
 				.Append(",\"x\":").Append(point.x).Append(",\"y\":").Append(point.y)
 				.Append(",\"terrain\":").Append(Json(square.Terrain.ToString()))
+				.Append(",\"structureHitpoints\":").Append(square.StructureHitpoints)
+				.Append(",\"breachedWallTerrain\":").Append(Json(square.BreachedWallTerrain.ToString()))
 				.Append(",\"walkable\":").Append(square.Walkable ? "true" : "false")
 				.Append(",\"inSight\":").Append(square.InPlayerFOV ? "true" : "false")
 				.Append(",\"seen\":").Append(square.SeenByPlayer ? "true" : "false");

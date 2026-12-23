@@ -2688,6 +2688,14 @@ namespace RogueBasin {
                     //Defaults
                     screenChar = StringEquivalent.TerrainChars[map.mapSquares[i, j].Terrain];
                     baseDrawColor = StringEquivalent.TerrainColors[map.mapSquares[i, j].Terrain];
+                    var breachedWall = map.mapSquares[i, j].BreachedWallTerrain;
+                    if (breachedWall != MapTerrain.Void)
+                    {
+#if WEB
+                        screenChar = (char)1024; // Browser-drawn, 14x14 wall rubble.
+#endif
+                        baseDrawColor = StringEquivalent.TerrainColors[breachedWall];
+                    }
 
                     //Exception for literals
                     if (map.mapSquares[i, j].Terrain == MapTerrain.Literal)

@@ -569,6 +569,117 @@ namespace RogueBasin
             return (int)Math.Ceiling(total);
         }
 
+        internal const int WallHitpoints = 300;
+        internal const int HardCoverHitpoints = 100;
+
+        internal static bool IsWallTerrain(MapTerrain terrain)
+        {
+            return terrain == MapTerrain.Wall || terrain == MapTerrain.SkeletonWall ||
+                terrain == MapTerrain.SkeletonWallWhite || terrain == MapTerrain.HellWall ||
+                terrain == MapTerrain.DockWall ||
+                (terrain >= MapTerrain.BrickWall1 && terrain <= MapTerrain.DipWall5);
+        }
+
+        internal bool CanBreachWall(int level, Point point)
+        {
+            var map = levels[level];
+            if (!IsWallTerrain(map.mapSquares[point.x, point.y].Terrain) ||
+                point.x <= 0 || point.y <= 0 || point.x >= map.width - 1 || point.y >= map.height - 1)
+                return false;
+
+            bool OpenWithoutLocks(Point p)
+            {
+                var square = map.mapSquares[p.x, p.y];
+                var terrain = square.Terrain;
+                return square.BreachedWallTerrain == MapTerrain.Void && terrain != MapTerrain.OpenLock &&
+                    (IsTerrainWalkable(terrain) || terrain == MapTerrain.ClosedDoor ||
+                        terrain == MapTerrain.NonWalkableFeature || terrain == MapTerrain.NonWalkableFeatureLightBlocking);
+            }
+
+            var neighbors = GetAdjacentSquares(point);
+            if (neighbors.Any(p => map.mapSquares[p.x, p.y].Terrain == MapTerrain.Void))
+                return false;
+            if (!(OpenWithoutLocks(new Point(point.x - 1, point.y)) && OpenWithoutLocks(new Point(point.x + 1, point.y))) &&
+                !(OpenWithoutLocks(new Point(point.x, point.y - 1)) && OpenWithoutLocks(new Point(point.x, point.y + 1))))
+                return false;
+
+            // A breach may shorten an existing route, but it may never connect areas separated by locks.
+            // Count furniture as floor and ignore prior breaches so successive shots cannot open a shortcut around a lock.
+            var sides = new HashSet<Point>(neighbors.Where(OpenWithoutLocks));
+            var start = sides.First();
+            var visited = new bool[map.width, map.height];
+            visited[start.x, start.y] = true;
+            var queue = new Queue<Point>();
+            queue.Enqueue(start);
+            sides.Remove(start);
+            while (queue.Count > 0 && sides.Count > 0)
+            {
+                foreach (var next in GetAdjacentSquares(queue.Dequeue()))
+                {
+                    if (next.x < 0 || next.y < 0 || next.x >= map.width || next.y >= map.height ||
+                        visited[next.x, next.y] || !OpenWithoutLocks(next))
+                        continue;
+                    visited[next.x, next.y] = true;
+                    sides.Remove(next);
+                    queue.Enqueue(next);
+                }
+            }
+            return sides.Count == 0;
+        }
+
+        private void DamageStructure(int level, Point point, int damage)
+        {
+            if (damage <= 0)
+                return;
+
+            var square = levels[level].mapSquares[point.x, point.y];
+            var terrain = square.Terrain;
+            if (IsWallTerrain(terrain))
+            {
+                if (square.StructureHitpoints == 0 && !CanBreachWall(level, point))
+                    return;
+                int remaining = (square.StructureHitpoints == 0 ? WallHitpoints : square.StructureHitpoints) - damage;
+                square.StructureHitpoints = Math.Max(0, remaining);
+                if (remaining > 0)
+                    return;
+                square.BreachedWallTerrain = terrain;
+                SetTerrainAtPoint(level, point, MapTerrain.Rubble);
+                Game.MessageQueue.AddMessage("The wall collapses.");
+                return;
+            }
+
+            var cover = features.OfType<DecorationFeature>()
+                .FirstOrDefault(f => f.IsLocatedAt(level, point) && !(f is Features.DockBay));
+            if (cover == null)
+                return;
+            if (cover.IsBlocking)
+            {
+                int remaining = (square.StructureHitpoints == 0 ? HardCoverHitpoints : square.StructureHitpoints) - damage;
+                square.StructureHitpoints = Math.Max(0, remaining);
+                if (remaining > 0)
+                    return;
+                Game.MessageQueue.AddMessage("The hard cover breaks apart.");
+            }
+            features.Remove(cover);
+            if (cover.IsBlocking || terrain == MapTerrain.Empty || terrain == MapTerrain.Corridor)
+                SetTerrainAtPoint(level, point, MapTerrain.Rubble);
+        }
+
+        private List<Point> ProjectileLine(Point target, Func<Point, bool> visible)
+        {
+            var result = new List<Point>();
+            var map = levels[player.LocationLevel];
+            foreach (var point in Utility.GetPointsOnLine(player.LocationMap, target).Skip(1))
+            {
+                if (!visible(point))
+                    break;
+                result.Add(point);
+                if (map.mapSquares[point.x, point.y].BlocksLight)
+                    break;
+            }
+            return result;
+        }
+
         public bool FireShotgunWeapon(Point target, Items.ShotgunTypeWeapon item, int damageBase, int damageDropWithRange, int damageDropWithInterveningMonster)
         {
             //The shotgun fires towards its target and does less damage with range
@@ -591,6 +702,21 @@ namespace RogueBasin
 
             //Make firing sound
             Game.Dungeon.AddSoundEffect(item.FireSoundMagnitude(), player.LocationLevel, player.LocationMap);
+
+            // Snapshot impacts before any pellet can open another tile in this shot.
+            var structureHits = new List<Tuple<Point, int>>();
+            foreach (var sq in targetSquares)
+            {
+                var intervening = Utility.GetPointsOnLine(player.LocationMap, sq).Skip(1).TakeWhile(p => p != sq).ToList();
+                if (intervening.Any(p => PCMap.mapSquares[p.x, p.y].BlocksLight))
+                    continue;
+                int range = (int)Math.Floor(Utility.GetDistanceBetween(player.LocationMap, sq));
+                int interveningMonsters = intervening.Count(p => MapSquareContents(player.LocationLevel, p).monster != null);
+                structureHits.Add(Tuple.Create(sq, damageBase - range * damageDropWithRange -
+                    interveningMonsters * damageDropWithInterveningMonster));
+            }
+            foreach (var hit in structureHits)
+                DamageStructure(player.LocationLevel, hit.Item1, hit.Item2);
 
             //Attack all monsters in the area
 
@@ -636,10 +762,13 @@ namespace RogueBasin
             Point projectedLine = Game.Dungeon.GetEndOfLine(player.LocationMap, target, player.LocationLevel);
 
             WrappedFOV currentFOV2 = Game.Dungeon.CalculateAbstractFOV(Game.Dungeon.Player.LocationLevel, Game.Dungeon.Player.LocationMap, 80);
-            List<Point> targetSquares = Game.Dungeon.GetPathLinePointsInFOV(Game.Dungeon.Player.LocationLevel, Game.Dungeon.Player.LocationMap, projectedLine, currentFOV2);
+            List<Point> targetSquares = ProjectileLine(projectedLine, p => currentFOV2.CheckTileFOV(player.LocationLevel, p));
 
             //Draw attack
             Screen.Instance.DrawAreaAttackAnimation(targetSquares, System.Drawing.Color.Magenta);
+
+            foreach (var point in targetSquares)
+                DamageStructure(player.LocationLevel, point, damage);
 
             //Make firing sound
             Game.Dungeon.AddSoundEffect(item.FireSoundMagnitude(), player.LocationLevel, player.LocationMap);
@@ -681,7 +810,8 @@ namespace RogueBasin
 
             //Find monster target
 
-            var targetSquares = CalculateTrajectory(target);
+            var currentFov = CalculateCreatureFOV(player);
+            var targetSquares = ProjectileLine(target, p => currentFov.CheckTileFOV(p.x, p.y));
             Monster monster = FirstMonsterInTrajectory(targetSquares);
 
 #if WEB
@@ -689,6 +819,13 @@ namespace RogueBasin
             if (Screen.Instance.CombatAnimations && end != null && end != player.LocationMap)
                 MapRendererSDLDotNet.QueueBullet(this, player.LocationLevel, player.LocationMap, end);
 #endif
+
+            foreach (var point in targetSquares)
+            {
+                if (monster != null && point == monster.LocationMap)
+                    break;
+                DamageStructure(player.LocationLevel, point, damageBase);
+            }
 
             if (monster == null)
             {
@@ -2496,7 +2633,9 @@ namespace RogueBasin
 
             //Find target
 
-            List<Point> targetSquares = Game.Dungeon.CalculateTrajectory(target);
+            var currentFov = CalculateCreatureFOV(player);
+            List<Point> targetSquares = ProjectileLine(target, p => currentFov.CheckTileFOV(p.x, p.y))
+                .Where(p => MapSquareIsWalkable(level, p)).ToList();
             Monster monster = Game.Dungeon.FirstMonsterInTrajectory(targetSquares);
 
             //Find where it landed
@@ -2519,11 +2658,8 @@ namespace RogueBasin
             //Make throwing sound AT target location
             Game.Dungeon.AddSoundEffect(item.ThrowSoundMagnitude(), Game.Dungeon.Player.LocationLevel, destination);
 
-            if (Player.LocationLevel >= 6)
-                damage *= 2;
-
             //Work out grenade splash and damage
-            DoGrenadeExplosion(level, target, size, damage, null);
+            DoGrenadeExplosion(level, destination, size, level >= 6 ? damage * 2 : damage, null, damage);
 
             return (destination);
 
@@ -2537,7 +2673,7 @@ namespace RogueBasin
         /// <param name="size"></param>
         /// <param name="damage"></param>
         /// <param name="originMonster"></param>
-        public void DoGrenadeExplosion(int level, Point locationMap, double size, int damage, Monster originMonster)
+        public void DoGrenadeExplosion(int level, Point locationMap, double size, int damage, Monster originMonster, int structureDamage = 0)
         {
             //Work out grenade splash and damage
             List<Point> grenadeAffects = GetPointsForGrenadeTemplate(locationMap, level, size);
@@ -2545,10 +2681,13 @@ namespace RogueBasin
             //Use FOV from point of explosion (this means grenades don't go round corners or through walls)
             WrappedFOV grenadeFOV = Game.Dungeon.CalculateAbstractFOV(level, locationMap, 0);
 
-            var grenadeAffectsFiltered = grenadeAffects.Where(sq => grenadeFOV.CheckTileFOV(level, sq));
+            var grenadeAffectsFiltered = grenadeAffects.Where(sq => grenadeFOV.CheckTileFOV(level, sq)).ToList();
 
             //Draw attack
             Screen.Instance.DrawAreaAttackAnimation(grenadeAffectsFiltered, System.Drawing.Color.Chocolate);
+            if (structureDamage > 0)
+                foreach (Point sq in grenadeAffectsFiltered)
+                    DamageStructure(level, sq, structureDamage);
            
             foreach (Point sq in grenadeAffectsFiltered)
             {

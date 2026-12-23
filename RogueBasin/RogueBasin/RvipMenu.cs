@@ -188,7 +188,9 @@ namespace RogueBasin
                         ? "Elevator to " + destination : "Elevator";
                 if (screen.FeatureToView is Features.StandardDecorativeFeature decoration) return decoration.ExamineName;
                 if (screen.FeatureToView != null) return screen.FeatureToView.Description;
-                var terrain = Game.Dungeon.Levels[player.LocationLevel].mapSquares[currentTarget.x, currentTarget.y].Terrain;
+                var square = Game.Dungeon.Levels[player.LocationLevel].mapSquares[currentTarget.x, currentTarget.y];
+                if (square.BreachedWallTerrain != MapTerrain.Void) return "Breached wall";
+                var terrain = square.Terrain;
                 switch (terrain)
                 {
                     case MapTerrain.Empty: return "Floor";
@@ -207,8 +209,20 @@ namespace RogueBasin
             {
                 if (inputState != InputState.Targetting || !currentTargetVisible) return "";
                 var monster = Screen.Instance.CreatureToView;
-                string summary = monster == null ? (Screen.Instance.FeatureToView is Features.StandardDecorativeFeature decoration ? decoration.Description : "") : $"HP {monster.Hitpoints}/{monster.MaxHitpoints}"
-                    + (monster.Charmed ? " · Charmed" : monster.Passive ? " · Passive" : "");
+                var player = Game.Dungeon.Player;
+                var square = Game.Dungeon.Levels[player.LocationLevel].mapSquares[currentTarget.x, currentTarget.y];
+                string summary = "";
+                if (monster != null)
+                    summary = $"HP {monster.Hitpoints}/{monster.MaxHitpoints}" +
+                        (monster.Charmed ? " · Charmed" : monster.Passive ? " · Passive" : "");
+                else if (Screen.Instance.FeatureToView is Features.StandardDecorativeFeature decoration)
+                    summary = decoration.IsBlocking
+                        ? $"Hard cover · HP {(square.StructureHitpoints == 0 ? Dungeon.HardCoverHitpoints : square.StructureHitpoints)}/{Dungeon.HardCoverHitpoints}"
+                        : "Soft cover";
+                else if (Dungeon.IsWallTerrain(square.Terrain) && Screen.Instance.ItemToView == null)
+                    summary = Game.Dungeon.CanBreachWall(player.LocationLevel, currentTarget)
+                        ? $"HP {(square.StructureHitpoints == 0 ? Dungeon.WallHitpoints : square.StructureHitpoints)}/{Dungeon.WallHitpoints}"
+                        : "Reinforced";
                 if (RvipAimMode == "aim" && !Screen.Instance.SetTargetInRange)
                     return summary.Length == 0 ? "Out of weapon range" : summary + " · Out of weapon range";
                 return summary;

@@ -190,6 +190,17 @@ function sprite(id, fg, bg) {
 	if (c) return c;
 	c = document.createElement('canvas'); c.width = c.height = SPR;
 	const g = c.getContext('2d'), sx = (id % 16) * SPR, sy = Math.floor(id / 16) * SPR;
+	if (id === 1024) {
+		if (bg >= 0) {
+			g.fillStyle = '#' + bg.toString(16).padStart(6, '0');
+			g.fillRect(0, 0, SPR, SPR);
+		}
+		g.fillStyle = '#' + fg.toString(16).padStart(6, '0');
+		for (const [x, y, width] of [[2, 12, 2], [4, 11, 1], [6, 13, 3], [8, 12, 1], [10, 11, 2], [12, 13, 1]])
+			g.fillRect(x, y, width, 1);
+		cache.set(k, c);
+		return c;
+	}
 	const img = g.createImageData(SPR, SPR), d = img.data;
 	for (let y = 0; y < SPR; y++) for (let x = 0; x < SPR; x++) {
 		const si = ((sy + y) * sheet.width + sx + x) * 4, di = (y * SPR + x) * 4;

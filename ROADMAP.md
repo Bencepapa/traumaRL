@@ -26,5 +26,5 @@
 
 - Playtest the Medical room layouts with grouped furniture and open paths before extending structured decoration placement to other levels.
 - Add context to the expanded event log where a special room, level or event warrants it.
-- Prototype destructible cover and selected walls only with a check that critical lock-and-key routes remain solvable.
+- Playtest destructible cover and interior shortcuts. Walls take 300 HP and hard cover takes 100 HP of base weapon damage. Ensure breaches leave critical lock-and-key routes intact.
 - Revisit scoring, enemy variety, floor tiles and balancing after a complete playthrough.

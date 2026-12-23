@@ -188,8 +188,13 @@ namespace RogueBasin
     {
         MapTerrain terrain = MapTerrain.Empty;
         //RVIP save: one long per square (Map packs its squares, 150k objects are slow to serialize in wasm)
-        internal long RvipPack() { return (long)terrain | ((long)terrainLiteral << 16) | (walkable ? 1L << 32 : 0) | (blocksLight ? 1L << 33 : 0) | (seenByPlayer ? 1L << 34 : 0) | (seenByPlayerThisRun ? 1L << 35 : 0) | (inPlayerFOV ? 1L << 36 : 0) | (inMonsterFOV ? 1L << 37 : 0); }
-        internal static MapSquare RvipUnpack(long v) { return new MapSquare { terrain = (MapTerrain)(v & 0xffff), terrainLiteral = (char)((v >> 16) & 0xffff), walkable = (v & 1L << 32) != 0, blocksLight = (v & 1L << 33) != 0, seenByPlayer = (v & 1L << 34) != 0, seenByPlayerThisRun = (v & 1L << 35) != 0, inPlayerFOV = (v & 1L << 36) != 0, inMonsterFOV = (v & 1L << 37) != 0 }; }
+        internal long RvipPack() { return (long)terrain | ((long)terrainLiteral << 16) | (walkable ? 1L << 32 : 0) | (blocksLight ? 1L << 33 : 0) | (seenByPlayer ? 1L << 34 : 0) | (seenByPlayerThisRun ? 1L << 35 : 0) | (inPlayerFOV ? 1L << 36 : 0) | (inMonsterFOV ? 1L << 37 : 0) | ((long)StructureHitpoints << 41) | ((long)BreachedWallTerrain << 50); }
+        internal static MapSquare RvipUnpack(long v) { return new MapSquare { terrain = (MapTerrain)(v & 0xffff), terrainLiteral = (char)((v >> 16) & 0xffff), walkable = (v & 1L << 32) != 0, blocksLight = (v & 1L << 33) != 0, seenByPlayer = (v & 1L << 34) != 0, seenByPlayerThisRun = (v & 1L << 35) != 0, inPlayerFOV = (v & 1L << 36) != 0, inMonsterFOV = (v & 1L << 37) != 0, StructureHitpoints = (int)((v >> 41) & 0x1ff), BreachedWallTerrain = (MapTerrain)((v >> 50) & 0xff) }; }
+
+        // Zero HP means an untouched structure. Void means no wall originally occupied this tile.
+        // Older packed saves leave these bits at zero.
+        public int StructureHitpoints { get; set; }
+        public MapTerrain BreachedWallTerrain { get; set; }
         //Used for textual terrain
         public char terrainLiteral {get; set;}
 

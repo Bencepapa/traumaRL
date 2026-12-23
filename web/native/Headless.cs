@@ -1,7 +1,7 @@
 /* RVIP ASan substitute: runs TraumaRL natively, headless.
    usage: TraumaNative [seed] [randomkeys]   (env SCRIPT = keys first: chars, ~ Enter, ` Escape, } { arrow down/up, 8246 etc. are
    digits, _ no key for one tick; NOMON=1 removes monsters, MSGS=1 prints new messages; DUMP=1 prints the last screen; TRACE=1 prints each key). Keys come immediately, so every
-   tick of the event loop gets one. Exit 0 = keys used up, 2 = crash. */
+   tick of the event loop gets one. BREACH_TEST=1 checks destructible terrain after reaching the map. Exit 0 = success, 2 = crash. */
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,6 +29,11 @@ namespace RogueBasin{
 		}
 		public string WaitKey(int ms){
 			string k;
+			if (Environment.GetEnvironmentVariable("BREACH_TEST") != null && Game.Base?.RvipAtCmd == true)
+			{
+				BreachTest();
+				Finish(0);
+			}
 			//RVIP 9 test: ENDRUN=win -> the escape pod's own PlayerInteraction (the won-run path); ENDRUN=death -> a real monster hits for 999
 			string er = Environment.GetEnvironmentVariable("ENDRUN");
 			if(er != null && Game.Base != null && Game.Base.RvipAtCmd && !endDone){ endDone = true; var d = Game.Dungeon;
@@ -49,6 +54,75 @@ namespace RogueBasin{
 			return k;
 		}
 		public void Sleep(int ms){}
+		static void BreachTest()
+		{
+			void Check(bool condition, string description)
+			{
+				if (!condition) throw new InvalidOperationException(description);
+			}
+
+			var dungeon = Game.Dungeon;
+			var player = dungeon.Player;
+			var map = new Map(11, 9);
+			for (int x = 0; x < map.width; x++)
+				for (int y = 0; y < map.height; y++)
+					map.mapSquares[x, y].Terrain = x == 0 ? MapTerrain.Void :
+						x == 1 || x == 5 || x == 10 || y == 0 || y == 8 ? MapTerrain.BrickWall1 : MapTerrain.Empty;
+
+			int level = dungeon.AddMap(map);
+			player.LocationLevel = level;
+			player.LocationMap = new Point(3, 4);
+			var wall = new Point(5, 4);
+			var wallSquare = map.mapSquares[wall.x, wall.y];
+			var gate = map.mapSquares[5, 2];
+			var laser = new Items.HeavyLaser { Ammo = 4 };
+
+			gate.Terrain = MapTerrain.ClosedLock;
+			dungeon.RefreshAllLevelPathingAndFOV();
+			Check(!dungeon.CanBreachWall(level, wall), "A breach would bypass the lock");
+			Check(laser.FireItem(wall), "Heavy Laser could not fire at a protected wall");
+			Check(wallSquare.StructureHitpoints == 0, "A protected wall took damage");
+			gate.Terrain = MapTerrain.OpenLock;
+			Check(!dungeon.CanBreachWall(level, wall), "Opening a lock must not weaken surrounding walls");
+			Check(!dungeon.CanBreachWall(level, new Point(1, 4)), "The outer hull is breachable");
+			gate.Terrain = MapTerrain.ClosedDoor;
+			dungeon.RefreshAllLevelPathingAndFOV();
+			Check(dungeon.CanBreachWall(level, wall), "A safe interior shortcut was rejected");
+
+			Check(laser.FireItem(wall), "Heavy Laser could not fire at a breachable wall");
+			Check(wallSquare.StructureHitpoints == 150 && wallSquare.BlocksLight && !wallSquare.Walkable,
+				"A Heavy Laser hit should leave 150 wall HP");
+			Check(MapSquare.RvipUnpack(wallSquare.RvipPack()).StructureHitpoints == 150, "Packed save lost wall HP");
+			Check(laser.FireItem(wall), "Heavy Laser could not fire its second shot");
+			Check(wallSquare.Walkable && !wallSquare.BlocksLight && wallSquare.StructureHitpoints == 0,
+				"The second Heavy Laser hit should open the wall");
+			Check(MapSquare.RvipUnpack(wallSquare.RvipPack()).BreachedWallTerrain == MapTerrain.BrickWall1,
+				"Packed save lost the terrain used by connected walls");
+			Check(dungeon.CalculateCreatureFOV(player).CheckTileFOV(6, 4), "The breach still blocks sight");
+			gate.Terrain = MapTerrain.ClosedLock;
+			Check(!dungeon.CanBreachWall(level, new Point(5, 5)), "An existing breach leaked into lock protection");
+
+			player.LocationMap = new Point(2, 6);
+			var soft = new Point(3, 6);
+			var hard = new Point(4, 6);
+			var softCover = new Features.StandardDecorativeFeature('s', System.Drawing.Color.Gray);
+			var hardCover = new Features.StandardDecorativeFeature('h', System.Drawing.Color.Gray);
+			Check(dungeon.AddFeature(softCover, level, soft), "Could not place soft cover");
+			Check(dungeon.AddFeatureBlocking(hardCover, level, hard, false), "Could not place hard cover");
+			var pistol = new Items.Pistol { Ammo = 5 };
+			for (int shot = 1; shot <= 5; shot++)
+			{
+				Check(pistol.FireItem(hard), "Pistol could not fire at hard cover");
+				Check(!dungeon.Features.Contains(softCover) && map.mapSquares[3, 6].Terrain == MapTerrain.Rubble,
+					"Soft cover should leave walkable rubble after one hit");
+				Check(map.mapSquares[4, 6].StructureHitpoints == 100 - 20 * shot, "Wrong hard cover HP");
+			}
+			Check(!dungeon.Features.Contains(hardCover) && dungeon.MapSquareIsWalkable(level, hard),
+				"Destroyed hard cover must be walkable");
+			Check(dungeon.GetNumberOfCoverItemsBetweenPoints(level, player.LocationMap, level, new Point(5, 6))
+				.Equals(Tuple.Create(0, 0)), "Rubble counted as cover");
+			Console.WriteLine("Breach regression checks passed.");
+		}
 		string lastMsg = "";
 		public void Present(int[] cells, string info){
 			if(Environment.GetEnvironmentVariable("NOMON") != null && Game.Dungeon?.Monsters != null) { Game.Dungeon.Monsters.Clear(); Game.Dungeon.AllLocksOpen = Environment.GetEnvironmentVariable("OPEN") != null; } // explore test: no monster stops
