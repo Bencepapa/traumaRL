@@ -58,6 +58,11 @@ namespace RogueBasin{
 		public void Setup(int width, int height){ Clear(); }
 		bool full; //a whole-screen view is up (movie, history, end screen): DrawFrame(clear) since the last Clear()
 		static readonly List<string> bullets = new List<string>();
+		static readonly List<string> alertPings = new List<string>();
+		internal static void QueueAlertPing(int level, Point center, char sprite, Color color)
+		{
+			alertPings.Add($"[{level},{center.x},{center.y},{(int)sprite},{Rgb(color)}]");
+		}
 		internal static void QueueBullet(Dungeon dungeon, int level, Point start, Point end, Color? color = null){
 			var shot = new StringBuilder("[").Append(level).Append(',').Append(start.x).Append(',').Append(start.y)
 				.Append(',').Append(end.x).Append(',').Append(end.y).Append(',').Append(Rgb(color ?? Color.FromArgb(0xFF, 0xF0, 0xB0)));
@@ -135,11 +140,14 @@ namespace RogueBasin{
 			if(RogueBase.RvipMenuJson != null) sb.Append(",\"menu\":").Append(RogueBase.RvipMenuJson);
 			Panes(sb);
 			bool hasBullets = !full && bullets.Count > 0;
+			bool hasAlertPings = !full && alertPings.Count > 0;
 			if(hasBullets) sb.Append(",\"bullets\":[").Append(string.Join(",", bullets)).Append(']');
+			if(hasAlertPings) sb.Append(",\"alertPings\":[").Append(string.Join(",", alertPings)).Append(']');
 			bullets.Clear();
+			alertPings.Clear();
 			sb.Append('}');
 			string info = sb.ToString();
-			if(!hasBullets && info == lastInfo && Cells.AsSpan().SequenceEqual(lastCells)) return;
+			if(!hasBullets && !hasAlertPings && info == lastInfo && Cells.AsSpan().SequenceEqual(lastCells)) return;
 			lastInfo = info; if(lastCells.Length != Cells.Length) lastCells = new int[Cells.Length]; Cells.CopyTo(lastCells, 0);
 			RvipInput.Backend.Present(Cells, info);
 		}

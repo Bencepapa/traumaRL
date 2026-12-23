@@ -215,8 +215,8 @@ namespace RogueBasin.Creatures
             lastAlertTime = Game.Dungeon.WorldClock;
             LogFile.Log.LogEntryDebug("Alert bot makes sound: " + effect + " at time: " + Game.Dungeon.WorldClock, LogDebugLevel.Medium);
 
-            List<Point> grenadeAffects = Game.Dungeon.GetPointsForGrenadeTemplate(Game.Dungeon.Player.LocationMap, Game.Dungeon.Player.LocationLevel, 4);
-            Screen.Instance.DrawAreaAttackAnimation(grenadeAffects, System.Drawing.Color.Yellow);
+            var player = Game.Dungeon.Player;
+            Screen.Instance.DrawAlertPing(player.LocationLevel, player.LocationMap);
 
             return true;
         }

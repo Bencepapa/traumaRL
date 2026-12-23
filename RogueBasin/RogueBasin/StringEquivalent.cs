@@ -48,6 +48,26 @@ namespace RogueBasin
             TerrainChars[terrain] = c;
         }
 
+        internal static System.Drawing.Color KeyCardDisplayColor(string description, System.Drawing.Color color, System.Drawing.Color fallback)
+        {
+            const string suffix = " key card";
+            if ((color.A == 0 || (color.ToArgb() & 0xFFFFFF) == 0) &&
+                description?.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                string name = description.Substring(0, description.Length - suffix.Length).Replace(" ", "").ToLowerInvariant();
+                switch (name)
+                {
+                    case "ghost": color = System.Drawing.Color.GhostWhite; break;
+                    case "wheat": color = System.Drawing.Color.Plum; break;
+                    default: color = System.Drawing.Color.FromName(name); break;
+                }
+            }
+
+            if (color.ToArgb() == System.Drawing.Color.Navy.ToArgb())
+                return System.Drawing.Color.RoyalBlue;
+            return color.A != 0 && (color.ToArgb() & 0xFFFFFF) != 0 ? color : fallback;
+        }
+
         private static void SetupTerrainChars()
         {
             int shroomWallStartRow = 21;

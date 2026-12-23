@@ -1234,7 +1234,12 @@ namespace RogueBasin
 
             inputState = InputState.MapMovement;
             Screen.Instance.TargettingModeOff();
-            if (!confirm) return;
+            if (!confirm)
+            {
+                if (targettingAction == TargettingAction.Examine)
+                    ResetViewPanel();
+                return;
+            }
 
             switch (targettingAction)
             {

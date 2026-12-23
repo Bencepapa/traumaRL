@@ -8,6 +8,7 @@ namespace RogueBasin.Items
     [System.Serializable] public class Clue : Item
     {
         System.Drawing.Color color;
+        [System.Runtime.Serialization.OptionalField] int colorArgb;
         string id = "";
         string parentId;
 
@@ -18,6 +19,7 @@ namespace RogueBasin.Items
             Setup(mapClue);
 
             color = System.Drawing.Color.Magenta;
+            colorArgb = color.ToArgb();
             /*
             //Map id to color
             switch (parentId)
@@ -48,6 +50,7 @@ namespace RogueBasin.Items
             Setup(mapClue);
 
             color = lockColour;
+            colorArgb = color.ToArgb();
             this.id = id;
 
         }
@@ -93,7 +96,8 @@ namespace RogueBasin.Items
 
         public override System.Drawing.Color GetColour()
         {
-            return color;
+            var storedColor = colorArgb != 0 ? System.Drawing.Color.FromArgb(colorArgb) : color;
+            return StringEquivalent.KeyCardDisplayColor(id, storedColor, System.Drawing.Color.Magenta);
         }
 
         protected override char GetRepresentation()

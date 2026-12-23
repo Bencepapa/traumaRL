@@ -1,24 +1,21 @@
-﻿using libtcodWrapper;
-using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using System.Drawing;
+using System.Runtime.Serialization;
 
 namespace RogueBasin.Features
 {
     [System.Serializable] public class Corpse : DecorationFeature
     {
         char representation;
-        System.Drawing.Color representationColor;
+        Color representationColor;
+        // Keep the intended color as a primitive across browser save/load. Old saves only have the Color field.
+        [OptionalField] int representationArgb;
 
-        public Corpse()
-        {
-            representation = (char)479;
-            representationColor = System.Drawing.Color.White;
-        }
+        public Corpse() : this((char)479, Color.White) { }
 
-        public Corpse(char representation, System.Drawing.Color representationColor)
+        public Corpse(char representation, Color representationColor)
         {
             this.representationColor = representationColor;
+            representationArgb = representationColor.ToArgb();
             this.representation = representation;
         }
 
@@ -27,9 +24,14 @@ namespace RogueBasin.Features
             return representation;
         }
 
-        public override System.Drawing.Color RepresentationColor()
+        public override Color RepresentationColor()
         {
-            return representationColor;
+            if (representationArgb != 0)
+                return Color.FromArgb(representationArgb);
+            if (representationColor.A != 0)
+                return representationColor;
+            // The station's robots and swarmers use dark red remains.
+            return representation == (char)479 ? Color.White : Color.DarkRed;
         }
 
         public override string Description

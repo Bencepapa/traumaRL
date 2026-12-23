@@ -1148,6 +1148,22 @@ namespace RogueBasin {
         }
 
 
+        internal void DrawAlertPing(int level, Point center)
+        {
+            if (!CombatAnimations)
+                return;
+
+            var color = System.Drawing.Color.Yellow;
+#if WEB
+            MapRendererSDLDotNet.QueueAlertPing(level, center, explosionIcon, color);
+#else
+            const int radius = 4;
+            var ring = Game.Dungeon.GetPointsForGrenadeTemplate(center, level, radius)
+                .Where(point => Utility.GetDistanceBetween(center, point) >= radius - 1);
+            DrawAreaAttackAnimation(ring, color);
+#endif
+        }
+
         private void DrawTargettingCursor()
         {
             Player player = Game.Dungeon.Player;
@@ -2695,6 +2711,13 @@ namespace RogueBasin {
                         screenChar = (char)1024; // Browser-drawn, 14x14 wall rubble.
 #endif
                         baseDrawColor = StringEquivalent.TerrainColors[breachedWall];
+                    }
+                    else if (map.mapSquares[i, j].Terrain == MapTerrain.Rubble)
+                    {
+#if WEB
+                        screenChar = (char)1025; // Browser-drawn, scattered cover debris.
+#endif
+                        baseDrawColor = System.Drawing.Color.FromArgb(0x62, 0x62, 0x62);
                     }
 
                     //Exception for literals

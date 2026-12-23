@@ -82,19 +82,7 @@ namespace RogueBasin.Locks
 
         public override System.Drawing.Color RepresentationColor()
         {
-            if ((color.ToArgb() & 0xFFFFFF) != 0)
-                return color;
-
-            // Some generic locks and older saves have no visible foreground colour.
-            const string suffix = " key card";
-            if (idToReport?.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) == true)
-            {
-                string name = idToReport.Substring(0, idToReport.Length - suffix.Length).Replace(" ", "");
-                var keyColor = System.Drawing.Color.FromName(name);
-                if (keyColor.IsKnownColor && (keyColor.ToArgb() & 0xFFFFFF) != 0)
-                    return keyColor;
-            }
-            return System.Drawing.Color.DarkGoldenrod;
+            return StringEquivalent.KeyCardDisplayColor(idToReport, color, System.Drawing.Color.DarkGoldenrod);
         }
     }
 }
