@@ -37,6 +37,11 @@ const hex = c => '#' + (c & 0xffffff).toString(16).padStart(6, '0');
 let worker, ring, db, scr = null, info = { texts: [] }, dirty = false, sheet, sheetData, ended = false;
 let onStored = null, manualSaveTimer, wm = null, L = { wm: null, face: '', sound: false }, saveT = 0;
 const cache = new Map(), icons = new Map();
+const soundCues = {
+	alarm: { file: 'pickup', volume: .35 },
+	emp: { file: 'miss', volume: .5 },
+	explosion: { file: 'kill', volume: .55 }
+};
 
 const SAV = 'traumarl.sav';
 const app = RvipApp({
@@ -88,13 +93,13 @@ const putFile = (name, data) => tx('readwrite', s => s.put(data, name));
 const getFile = name => tx('readonly', s => s.get(name));
 const delFile = name => tx('readwrite', s => s.delete(name));
 /* The game queues a save until it reaches a safe map state. */
-function requestSave() { if (ring && app.running && !ended) sendKey('RvipSave', '', ''); }
+function requestSave() { if (ring && app.running && !ended && !info.reviewingRun) sendKey('RvipSave', '', ''); }
 function showSaveConfirmation(message) {
 	app.status(message);
 	setTimeout(() => { if ($('status').textContent === message) app.status(''); }, 2500);
 }
 async function saveGame() {
-	if (manualSaveTimer || !app.running || ended || info.full || info.readLog || info.sceneLines) return;
+	if (manualSaveTimer || !app.running || ended || info.reviewingRun || info.full || info.readLog || info.sceneLines) return;
 	if (info.menu || info.aimMode || info.followingRoute) sendKey('Escape', 'Escape', '');
 	if (!info.unsaved && await getFile(SAV).catch(() => null)) {
 		showSaveConfirmation('Game already saved.');
@@ -151,7 +156,7 @@ function onKey(e) {
 		if (!e.repeat) saveGame();
 		return;
 	}
-	if (!ring || !app.running || e.metaKey) return;
+	if (!ring || !app.running || info.reviewingRun || e.metaKey) return;
 	if (!e.ctrlKey && !e.altKey && info.menu?.title === 'Commands') {
 		const action = commandExtras(info.menu).find(({ letter, shortcut }) =>
 			e.key.toLowerCase() === letter || e.key.toLowerCase() === shortcut);
@@ -711,7 +716,7 @@ function setupTouch() {
 
 	canvas.addEventListener('pointerdown', event => {
 		if (!drawnMap || info.full || info.menu || ended) return;
-		if (event.pointerType === 'mouse' && (event.button === 1 || event.button === 2)) {
+		if (event.pointerType === 'mouse' && (event.button === 1 || event.button === 2 || info.reviewingRun && event.button === 0)) {
 			event.preventDefault();
 			if (mousePan || pointers.size) return;
 			const rect = canvas.getBoundingClientRect();
@@ -797,7 +802,7 @@ function setupTouch() {
 		if (!pointers.size) { tapStart = dragOrigin = null; hadSecondPointer = false; stopDrag(); }
 		if (!isTap) return;
 		const frame = drawnMap;
-		if (!frame || info.full || info.menu || ended || frame.aim !== info.aimMode
+		if (!frame || info.full || info.menu || ended || info.reviewingRun || frame.aim !== info.aimMode
 			|| frame.move !== info.atCmd || (!frame.aim && !frame.move)) return;
 		const rect = canvas.getBoundingClientRect();
 		const col = Math.floor((event.clientX - rect.left) * frame.w / rect.width) - frame.offsetX;
@@ -1160,14 +1165,15 @@ function appendLogText(node, value) {
 		}
 	});
 }
-function updateReadLog(lines, keyCards, sceneLines, sceneTitle) {
+function updateReadLog(lines, keyCards, sceneLines, sceneTitle, finalMessages) {
 	const dialog = $('read-log');
+	$('review-map').hidden = !finalMessages;
 	if (!lines && !sceneLines) {
 		if (dialog.open) dialog.close();
 		dialog._content = null;
 		return;
 	}
-	const content = JSON.stringify([lines, keyCards, sceneLines, sceneTitle]);
+	const content = JSON.stringify([lines, keyCards, sceneLines, sceneTitle, finalMessages]);
 	if (dialog.open && dialog._content === content) return;
 	dialog._content = content;
 	const body = $('read-log-lines'), heading = $('read-log-title');
@@ -1188,6 +1194,16 @@ function updateReadLog(lines, keyCards, sceneLines, sceneTitle) {
 		panel.classList.toggle('centered-movie', centered);
 		appendLogText(panel, (centered ? contentRows.map(line => line.trimStart()) : contentRows).join('\n'));
 		body.append(panel);
+		if (finalMessages) {
+			const section = document.createElement('section');
+			section.className = 'final-messages';
+			const title = document.createElement('h3');
+			title.textContent = 'Final messages';
+			const history = document.createElement('pre');
+			history.textContent = finalMessages.map(stripKeyboardAimHint).filter(Boolean).join('\n');
+			section.append(title, history);
+			body.append(section);
+		}
 		if (!dialog.open) dialog.showModal();
 		return;
 	}
@@ -1300,7 +1316,9 @@ function updateTarget(i) {
 	help.setAttribute('aria-label', help.title);
 }
 function update(i) {
-	updateReadLog(i.readLog, i.readingKeyCards, i.sceneLines, i.sceneTitle);
+	updateReadLog(i.readLog, i.readingKeyCards, i.sceneLines, i.sceneTitle, i.finalMessages);
+	$('game').classList.toggle('reviewing-run', !!i.reviewingRun);
+	$('run-review').hidden = !i.reviewingRun;
 	const prompt = i.full ? '' : i.prompt || '';
 	RvipWM.prompt.text(touchLayout ? stripKeyboardAimHint(prompt) : prompt);
 	RvipWM.prompt.wait(i.atCmd);
@@ -1412,6 +1430,7 @@ function bar() {
 		}
 	};
 	const closeLog = () => sendKey('Enter', 'Enter', '');
+	$('review-map').onclick = e => { e.stopPropagation(); closeLog(); };
 	const log = $('read-log');
 	let logTap = null;
 	log.addEventListener('pointerdown', e => { logTap = [e.clientX, e.clientY]; });
@@ -1419,7 +1438,7 @@ function bar() {
 	log.onclick = e => {
 		const start = logTap;
 		logTap = null;
-		if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) <= 8 && getSelection().isCollapsed) closeLog();
+		if (!info.finalMessages && start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) <= 8 && getSelection().isCollapsed) closeLog();
 	};
 	document.querySelectorAll('.win, #read-log, #touch-settings, #target-info, #help .panel, #overlay .card').forEach(addAsciiFrame);
 	$('btn-settings').onclick = openSettings;
@@ -1471,13 +1490,20 @@ function bar() {
 	$('read-log').oncancel = event => { event.preventDefault(); closeLog(); };
 	RvipWM.dropdown($('btn-file'), $('menu-file'));
 	RvipWM.dropdown($('btn-audio'), $('menu-audio'));
-	$('chk-sound').onchange = function () { L.sound = this.checked; saveLayout(); this.blur(); };
+	$('chk-sound').onchange = function () {
+		L.sound = this.checked;
+		if (L.sound) RVIPSound.play(['pickup'], .35);
+		saveLayout();
+		this.blur();
+	};
 	const sel = $('sel-font');
 	sel.hidden = !upstreamSite;
 	RvipWM.fonts.then(() => { RvipWM.fontOptions(sel); sel.value = L.face || ''; }).catch(() => { });
 	sel.onchange = function () { L.face = this.value; saveLayout(); loadFace(this.value); this.blur(); };
 	sel.addEventListener('keydown', e => e.stopPropagation());
 	$('btn-restart').onclick = () => location.reload();
+	$('review-restart').onclick = () => location.reload();
+	$('review-messages').onclick = () => setMessagesExpanded(true);
 	document.querySelectorAll('#bar button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
 }
 
@@ -1548,7 +1574,10 @@ async function main() {
 			app.status('Saving to browser storage (IndexedDB) failed: ' + err, true);
 		});
 		else if (m.t === 'beacon') { if (upstreamSite) RvipWM.report(m.q); }
-		else if (m.t === 'sound') { if (L.sound) RVIPSound.play([m.name], 0.5); }
+		else if (m.t === 'sound' && L.sound) {
+			const cue = soundCues[m.name];
+			RVIPSound.play([cue?.file || m.name], cue?.volume ?? .5);
+		}
 		else if (m.t === 'delete') delFile(m.name).catch(() => {});
 		else if (m.t === 'quit' || m.t === 'exit') gameOver();
 	};
