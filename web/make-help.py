@@ -80,7 +80,8 @@ WEB = '''<h3>Desktop layout</h3><ul>
 <li>Map, Status, Messages and Inventory have separate windows. Drag their title bars to rearrange them, drag the gaps to resize them, or choose <em>One window</em> for the classic layout.</li>
 <li>Click a known distant tile to preview the blue route, then click it again to walk there. Click the map to stop.</li>
 <li>Right-click or hold the left mouse button on a stat, weapon, or wetware icon to open its help.</li>
-<li>Use <em>Settings</em> for fonts and borders. Sound effects are off by default and can also be enabled from the <em>Audio</em> menu.</li>
+<li>Use <em>Settings</em> for sound, graphics, save import and export, and the desktop window layout. Sound effects are off by default.</li>
+<li>The desktop control bar has buttons for <em>Examine</em>, <em>Menu</em>, <em>Inventory</em> and <em>Wait</em>. It also shows <em>Fire</em>, <em>Throw</em> or <em>Back</em> when available.</li>
 </ul>
 <h3>Loading</h3><p>The first visit may reload once while the browser sets up the game.</p>'''
 

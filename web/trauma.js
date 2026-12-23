@@ -910,7 +910,6 @@ function setupTouch() {
 	canvas.addEventListener('pointerup', endPointer);
 	canvas.addEventListener('pointercancel', endPointer);
 	canvas.addEventListener('lostpointercapture', endPointer);
-	if (!touchLayout) return;
 	$('touch-look').onclick = () => {
 		if (info.aimMode === 'inspect') sendKey('Escape', 'Escape', '');
 		else sendMapControl('KeyX', 'x');
@@ -922,6 +921,7 @@ function setupTouch() {
 		else sendKey('RvipAim', '', '');
 	};
 	$('touch-back').onclick = () => sendKey('Escape', 'Escape', '');
+	$('desktop-wait').onclick = () => sendKey('Period', '.', '');
 	new ResizeObserver(redraw).observe($('map'));
 }
 
@@ -950,15 +950,15 @@ function updateTouch(i) {
 		: touchLayout && aiming ? (i.aimLabel === 'Throw'
 		? 'Tap a tile to aim the throw. Tap it again or press Throw.'
 		: 'Tap a target to select it. Tap it again or press Fire to shoot.')
-		: touchLayout && inspecting ? 'Tap a tile to examine it.'
+		: inspecting ? click + ' a tile to examine it.'
 		: i.followingRoute ? click + ' the map to stop.'
 		: i.route?.length ? click + ' the destination again to follow the blue route.'
 		: teachHelp ? 'Hold a weapon, wetware icon or stat for a quick explanation.' : '';
 	if (tip.textContent !== help) tip.textContent = help;
 	tip.hidden = !help || !!i.full;
-	if (!touchLayout) return;
 	const wait = $('touch-wait');
 	if (wait) wait.disabled = !atMap || !!i.followingRoute;
+	$('desktop-wait').disabled = !atMap || !!i.followingRoute;
 	$('touch-look').disabled = !atMap && !inspecting && !aiming;
 	$('touch-look').setAttribute('aria-pressed', inspecting);
 	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap && !aiming && !inspecting;
@@ -1472,7 +1472,7 @@ function syncMapAppearance() {
 function openSettings() {
 	syncMapAppearance();
 	$('touch-sound').checked = L.sound;
-	$('touch-zoom').value = touchZoom;
+	$('touch-zoom').value = mapZoom();
 	$('touch-fullscreen').hidden = !document.fullscreenEnabled;
 	$('touch-fullscreen').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
 	$('touch-settings').showModal();
@@ -1498,7 +1498,6 @@ async function makeWM() {
 	} catch (_) { }
 	applyAppearance();
 	if (upstreamSite) loadFace(L.face);
-	$('chk-sound').checked = L.sound; /* off by default */
 	wm = RvipWM({
 		area: $('game'), menu: $('btn-layout'),
 		wins: [{ id: 'map', title: 'Map' }, { id: 'status', title: 'Status' }, { id: 'msg', title: 'Messages' }, { id: 'inv', title: 'Inventory' }],
@@ -1512,9 +1511,14 @@ async function makeWM() {
 		fontMax: { map: MAPSTEP0 + MAPSTEPS - 1 },
 		onReset: () => { desktopWheelZoom = undefined; L.wm = wm.state(); saveLayout(); redraw(); }
 	});
+	const windowsMenu = document.querySelector('.wm-menu input[name="wm-mode"]')?.closest('.wm-menu');
+	if (windowsMenu) {
+		windowsMenu.querySelectorAll('button').forEach(button => { button.type = 'button'; });
+		$('settings-windows').append(windowsMenu);
+	}
 	wm.apply();
 }
-function bar() {
+function setupControls() {
 	$('target-help').onclick = openTargetInfo;
 	$('tile-debug-copy').onclick = async () => {
 		const report = $('tile-debug-text');
@@ -1565,7 +1569,9 @@ function bar() {
 	$('legacy-colors').onchange = e => { setLegacyColors(e.currentTarget.checked); saveMapAppearance(); };
 	$('mapMarkers').onchange = e => { L.mapMarkers = e.currentTarget.checked; saveMapAppearance(); };
 	$('touch-zoom').onchange = e => {
-		touchZoom = Number(e.currentTarget.value);
+		const zoom = Number(e.currentTarget.value);
+		if (touchLayout) touchZoom = zoom;
+		else desktopWheelZoom = zoom;
 		redraw();
 	};
 	$('touch-fullscreen').onclick = async () => {
@@ -1580,25 +1586,16 @@ function bar() {
 	$('appearance-borders').onchange = e => { L.uiBorders = e.currentTarget.value; saveMapAppearance(); };
 	$('appearance-font').onchange = e => { L.uiFont = e.currentTarget.value; saveMapAppearance(); };
 	$('touch-scene').onclick = () => sendKey('Enter', 'Enter', '');
-	$('touch-sound').onchange = e => {
-		$('chk-sound').checked = e.currentTarget.checked;
-		$('chk-sound').dispatchEvent(new Event('change'));
-	};
-	$('touch-settings').querySelectorAll('[data-action]').forEach(button => {
-		button.onclick = () => {
-			$('touch-settings').close();
-			$(button.dataset.action).click();
-		};
-	});
-	$('read-log').oncancel = event => { event.preventDefault(); closeLog(); };
-	RvipWM.dropdown($('btn-file'), $('menu-file'));
-	RvipWM.dropdown($('btn-audio'), $('menu-audio'));
-	$('chk-sound').onchange = function () {
+	$('touch-sound').onchange = function () {
 		L.sound = this.checked;
 		if (L.sound) RVIPSound.play(['pickup'], .35);
 		saveLayout();
 		this.blur();
 	};
+	$('touch-settings').querySelectorAll('[data-close-settings]').forEach(button => {
+		button.addEventListener('click', () => $('touch-settings').close());
+	});
+	$('read-log').oncancel = event => { event.preventDefault(); closeLog(); };
 	const sel = $('sel-font');
 	sel.hidden = !upstreamSite;
 	RvipWM.fonts.then(() => { RvipWM.fontOptions(sel); sel.value = L.face || ''; }).catch(() => { });
@@ -1607,7 +1604,6 @@ function bar() {
 	$('btn-restart').onclick = () => location.reload();
 	$('review-restart').onclick = () => location.reload();
 	$('review-messages').onclick = () => setMessagesExpanded(true);
-	document.querySelectorAll('#bar button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
 }
 
 /* ---------- test hooks (web/test.mjs): top sprite as ASCII per cell, text runs, menu ---------- */
@@ -1631,7 +1627,7 @@ function gameOver() {
 	setTimeout(() => { $('overlay').hidden = false; }, 300);
 }
 async function main() {
-	bar();
+	setupControls();
 	if (!await isolate()) { app.status('This browser cannot isolate the page (SharedArrayBuffer): the game cannot run.', true); return; }
 	db = await openDB();
 	await makeWM();
