@@ -216,6 +216,7 @@ namespace RogueBasin.Creatures
             LogFile.Log.LogEntryDebug("Alert bot makes sound: " + effect + " at time: " + Game.Dungeon.WorldClock, LogDebugLevel.Medium);
 
             var player = Game.Dungeon.Player;
+            RvipInput.Sound("alarm");
             Screen.Instance.DrawAlertPing(player.LocationLevel, player.LocationMap);
 
             return true;

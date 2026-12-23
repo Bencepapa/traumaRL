@@ -624,6 +624,8 @@ namespace RogueBasin {
         public IReadOnlyList<string> RvipLogLines { get; private set; }
         public bool RvipReadingKeyCards { get; private set; }
         public string RvipSceneTitle { get; private set; }
+        public List<string> RvipFinalMessages { get; private set; }
+        public bool RvipReviewingRun { get; private set; }
         public IReadOnlyList<string> RvipSceneLines { get; private set; }
 
         public void PlayLog(LogEntry logEntry)
@@ -1280,12 +1282,20 @@ namespace RogueBasin {
         /// <summary>
         /// Screen for end of game info
         /// </summary>
-        public void DrawEndOfGameInfo(List<string> stuffToDisplay)
+        public void DrawEndOfGameInfo(List<string> stuffToDisplay, bool reviewMap = false)
         {
+            Game.MessageQueue.RunMessageQueue();
             //Clear screen
             ClearScreen();
             RvipSceneTitle = "End of game summary";
             RvipSceneLines = stuffToDisplay;
+#if WEB
+            if (reviewMap)
+            {
+                var history = Game.MessageQueue.messageHistory;
+                RvipFinalMessages = history.Skip(Math.Max(0, history.Count - 8)).ToList();
+            }
+#endif
 
             //Draw frame
             DrawFrame(DeathTL.x, DeathTL.y, DeathWidth, DeathHeight, true, System.Drawing.Color.White);
@@ -1307,6 +1317,27 @@ namespace RogueBasin {
             FlushConsole();
 
             WaitForEnterKey();
+#if WEB
+            if (reviewMap)
+            {
+                Game.Dungeon.RunMainLoop = false;
+                RvipFinalMessages = null;
+                RvipReviewingRun = true;
+                TargettingModeOff();
+                ResetViewPanel();
+                var player = Game.Dungeon.Player;
+                CenterViewOnPoint(player.LocationLevel, player.LocationMap);
+                UpdateNoMsgQueue();
+                NeedsUpdate = false;
+                while (RvipInput.NextKey(40)?.Code != "RvipFinishReview")
+                {
+                    if (!NeedsUpdate) continue;
+                    UpdateNoMsgQueue();
+                    NeedsUpdate = false;
+                }
+                RvipReviewingRun = false;
+            }
+#endif
         }
 
 

@@ -175,6 +175,9 @@ namespace RogueBasin{
 				}
 				sb.Append(']');
 			}
+			if(scr.RvipFinalMessages != null)
+				sb.Append(",\"finalMessages\":[").Append(string.Join(",", scr.RvipFinalMessages.ConvertAll(Json))).Append(']');
+			if(scr.RvipReviewingRun) sb.Append(",\"reviewingRun\":true");
 			Rectangle m = scr.RvipMapRect, st = scr.RvipStatsRect, ms = scr.RvipMsgRect;
 			sb.Append(",\"full\":").Append(full ? 1 : 0);
 			sb.Append(",\"map\":[").Append(m.X).Append(',').Append(m.Y).Append(',').Append(m.Width).Append(',').Append(m.Height).Append(']');
@@ -226,11 +229,11 @@ namespace RogueBasin{
 				sb.Append(",\"log\":[").Append(string.Join(",", lines)).Append(']');
 			}
 			if(Game.Base != null){
-				sb.Append(",\"atCmd\":").Append(Game.Base.RvipAtCmd && !full ? 1 : 0);
+				sb.Append(",\"atCmd\":").Append(Game.Base.RvipAtCmd && !full && !scr.RvipReviewingRun ? 1 : 0);
 				if(!full){
 					var origin = scr.RvipMapOrigin;
 					sb.Append(",\"mapOrigin\":[").Append(origin.x).Append(',').Append(origin.y).Append(',').Append(scr.LevelToDisplay).Append(']');
-					sb.Append(",\"aimMode\":").Append(Json(Game.Base.RvipAimMode));
+					sb.Append(",\"aimMode\":").Append(Json(scr.RvipReviewingRun ? "" : Game.Base.RvipAimMode));
 					var dungeon = Game.Dungeon;
 					var player = dungeon.Player;
 					int level = scr.LevelToDisplay;

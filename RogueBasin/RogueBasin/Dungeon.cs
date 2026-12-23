@@ -2245,7 +2245,7 @@ namespace RogueBasin
                 if (!player.IsEffectActive(typeof(PlayerEffects.BioProtect)))
                 {
                     RvipInput.Killer = null; //RVIP 9: environment
-                    player.ApplyDamageToPlayerHitpoints(5);
+                    player.ApplyDamageToPlayerHitpoints(5, "Killed by Arcology toxins.");
                 }
             }
 
@@ -2675,6 +2675,7 @@ namespace RogueBasin
         /// <param name="originMonster"></param>
         public void DoGrenadeExplosion(int level, Point locationMap, double size, int damage, Monster originMonster, int structureDamage = 0)
         {
+            RvipInput.Sound("explosion");
             //Work out grenade splash and damage
             List<Point> grenadeAffects = GetPointsForGrenadeTemplate(locationMap, level, size);
 
@@ -2720,7 +2721,7 @@ namespace RogueBasin
             {
                 //Apply damage (uses damage base)
                 if (originMonster != null)
-                    originMonster.AttackPlayer(Game.Dungeon.Player, damage);
+                    originMonster.AttackPlayer(Game.Dungeon.Player, damage, "explosion");
                 else
                     player.AttackPlayer(damage);
             }
@@ -3698,7 +3699,7 @@ namespace RogueBasin
                 LogFile.Log.LogEntryDebug("Player killed", LogDebugLevel.Medium);
 
                 DungeonInfo.NoDeaths++;
-                EndOfGame(false, false);
+                EndOfGame(false, false, verb);
 
                 //For now, we just healup the player
                 //Game.Dungeon.Player.HealCompletely();
@@ -4483,7 +4484,7 @@ namespace RogueBasin
         /// <summary>
         /// Run the end of game. Produce and save the obituary.
         /// </summary>
-        public void EndOfGame(bool playerWon, bool playerQuit)
+        public void EndOfGame(bool playerWon, bool playerQuit, string deathCause = null)
         {
             //Work out which ending the player gets
             /*
@@ -4501,10 +4502,10 @@ namespace RogueBasin
             RvipSave.Delete(); //RVIP: roguelike, one life
             RvipInput.Beacon(playerWon, playerQuit); //RVIP 9: before the end screens' key waits
             if (!playerQuit) RvipInput.Sound(playerWon ? "win" : "death"); //RVIP 6
-            EndOfGameMechanics(playerWon, playerQuit);
+            EndOfGameMechanics(playerWon, playerQuit, deathCause);
         }
 
-        private void EndOfGameMechanics(bool wonGame, bool quit)
+        private void EndOfGameMechanics(bool wonGame, bool quit, string deathCause)
         {
             //Check intrinsics
 
@@ -4533,6 +4534,11 @@ namespace RogueBasin
                 else
                     finalScreen.Add("Private " + Game.Dungeon.player.Name + " fought bravely but was finally overcome.");
             }
+            if (!string.IsNullOrEmpty(deathCause))
+            {
+                finalScreen.Add(deathCause);
+                Game.MessageQueue.AddMessage(deathCause);
+            }
             finalScreen.Add("");
 
             //Total kills
@@ -4559,7 +4565,7 @@ namespace RogueBasin
             finalScreen.Add("");
             finalScreen.Add("Thanks for playing! -flend & shroomarts");
 
-            Screen.Instance.DrawEndOfGameInfo(finalScreen);
+            Screen.Instance.DrawEndOfGameInfo(finalScreen, !wonGame && !quit);
 
             //Compose the obituary
 

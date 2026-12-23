@@ -90,7 +90,7 @@ namespace RogueBasin{
 				}
 				if(p[0] == "RvipCamera"){
 					var v = p[1].Split(',');
-					if(InMainLoop && v.Length == 5 && int.TryParse(v[0], out int w) && int.TryParse(v[1], out int h)
+					if((InMainLoop || Screen.Instance?.RvipReviewingRun == true) && v.Length == 5 && int.TryParse(v[0], out int w) && int.TryParse(v[1], out int h)
 						&& int.TryParse(v[2], out int x) && int.TryParse(v[3], out int y) && int.TryParse(v[4], out int level))
 						Screen.Instance?.RvipSetCamera(w, h, x, y, level);
 					continue;

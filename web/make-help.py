@@ -50,6 +50,7 @@ SAVING = '''<ul>
 <li><strong>Saving is automatic.</strong> The run is stored in this browser (IndexedDB) when you switch tabs or leave the page, if a turn has passed since the last save. Reloading the page continues from there.</li>
 <li>A save takes a few seconds in the browser: the game pauses briefly while it writes.</li>
 <li>When you die, win or quit (<kbd>Shift+Q</kbd>), the save is deleted: one life.</li>
+<li>After a death, the summary shows the cause and final messages. Choose <em>Review map</em> to pan and zoom around the explored floor before starting a new run.</li>
 <li><em>Menu → Settings → Export save</em> on mobile or <em>File → Export save</em> on desktop downloads <code>traumarl.sav</code>; <em>Import save</em> loads one; <em>New game</em> deletes the save in this browser.</li>
 <li>Private/incognito windows and "clear site data" delete the stored run. Export first if it matters.</li>
 </ul>'''

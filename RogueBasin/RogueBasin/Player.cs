@@ -2467,7 +2467,7 @@ namespace RogueBasin
                 //var modifiedDamaged = (int)Math.Floor(CalculateDamageModifierForAttacksOnPlayer(this) * damage);
 
                 RvipInput.Killer = null; //RVIP 9: own damage
-                ApplyDamageToPlayer(damage);
+                ApplyDamageToPlayer(damage, "Killed by your own explosion.");
 
                 //Hitpoints -= damage;
 
@@ -2482,8 +2482,6 @@ namespace RogueBasin
                     string playerMsg = "You knock yourself out!";
                     Game.MessageQueue.AddMessage(playerMsg);
                     LogFile.Log.LogEntryDebug(combatResultsMsg, LogDebugLevel.Medium);
-
-                    Game.Dungeon.SetPlayerDeath("was knocked out by themselves");
 
                     return CombatResults.DefenderDied;
                 }
@@ -2617,7 +2615,7 @@ namespace RogueBasin
             return destination;
         }
 
-        public void ApplyDamageToPlayer(int damage)
+        public void ApplyDamageToPlayer(int damage, string deathCause = null)
         {
             if (damage > 0) RvipInput.Sound("hurt"); //RVIP 6
             var remainingDamage = damage;
@@ -2651,13 +2649,13 @@ namespace RogueBasin
             //Unless we lost our shield this turn, in which case we get a 1 turn grace
             if (!ShieldWasDamagedThisTurn)
             {
-                hpAbsorbs = ApplyDamageToPlayerHitpoints(remainingDamage);
+                hpAbsorbs = ApplyDamageToPlayerHitpoints(remainingDamage, deathCause);
             }
 
             LogFile.Log.LogEntryDebug("Player takes " + shieldAbsorbs + " damage " + hpAbsorbs + " hitpoint damage.", LogDebugLevel.Medium);
         }
 
-        public int ApplyDamageToPlayerHitpoints(int damage)
+        public int ApplyDamageToPlayerHitpoints(int damage, string deathCause = null)
         {
             int hpAbsorbs = 0;
 
@@ -2669,10 +2667,10 @@ namespace RogueBasin
                 HitpointsWasDamagedThisTurn = true;
             }
 
-            if (Hitpoints <= 0)
+            if (Hitpoints <= 0 && !Game.Dungeon.PlayerDeathOccured)
             {
                 //Player died
-                Game.Dungeon.SetPlayerDeath("Took damage");
+                Game.Dungeon.SetPlayerDeath(deathCause ?? "Killed by an unknown source.");
 
                 LogFile.Log.LogEntry("Player takes " + damage + " damage and dies.");
             }

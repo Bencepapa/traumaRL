@@ -114,6 +114,7 @@ namespace RogueBasin.Items
             List<Point> grenadeAffects = Game.Dungeon.GetPointsForGrenadeTemplate(destination, Game.Dungeon.Player.LocationLevel, size);
             
             //Draw attack
+            RvipInput.Sound("emp");
             Screen.Instance.DrawAreaAttackAnimation(grenadeAffects, System.Drawing.Color.DodgerBlue);
 
             //Attack all monsters in the area

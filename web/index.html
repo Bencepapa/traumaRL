@@ -198,6 +198,16 @@
 	#touch-bar button { flex: 1; padding-inline: 5px; }
 	#touch-bar [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 	#touch-bar button:disabled { opacity: .55; cursor: default; }
+	#run-review { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 8;
+		display: flex; align-items: center; gap: 8px; padding: 4px; background: var(--panel); }
+	#run-review[hidden], #review-messages { display: none; }
+	.touch-layout #run-review { inset: auto 0 0; transform: none; height: var(--touch-actions); }
+	.touch-layout #review-messages { display: block; }
+	.touch-layout #run-review button { flex: 1; align-self: stretch; }
+	.touch-layout .reviewing-run #touch-bar, .touch-layout .reviewing-run #touch-weapons-dock { display: none; }
+	.touch-layout .reviewing-run { --touch-dock: 0px; }
+	.final-messages h3 { margin-bottom: .35em; }
+	.final-messages pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 	#touch-look svg { display: block; margin: auto; }
 	.touch-layout #menu .row { min-height: 40px; align-items: center; }
 	.touch-layout #menu { max-width: calc(100vw - 12px); }
@@ -285,6 +295,10 @@
 	<div id="menu" hidden></div>
 	<div id="touch-scene" hidden><canvas></canvas></div>
 	<div id="touch-weapons-dock"></div>
+	<div id="run-review" hidden>
+		<button id="review-messages" type="button">Messages</button>
+		<button id="review-restart" type="button">Play again</button>
+	</div>
 	<div id="touch-bar" aria-label="Touch controls">
 		<button id="touch-look" aria-label="Examine" aria-pressed="false" title="Examine">
 			<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
@@ -339,7 +353,7 @@
 </dialog>
 
 <dialog id="read-log" aria-labelledby="read-log-title" aria-description="Press Enter or Escape to close">
-	<header><h2 id="read-log-title">Logs</h2></header>
+	<header><h2 id="read-log-title">Logs</h2><button id="review-map" type="button" hidden>Review map</button></header>
 	<div id="read-log-lines" tabindex="0" autofocus></div>
 </dialog>
 

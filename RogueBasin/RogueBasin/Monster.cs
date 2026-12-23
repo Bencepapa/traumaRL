@@ -557,8 +557,10 @@ namespace RogueBasin
         /// </summary>
         /// <param name="player"></param>
         /// <returns></returns>
-        public virtual CombatResults AttackPlayer(Player player, int damage)
+        public virtual CombatResults AttackPlayer(Player player, int damage, string attack = null)
         {
+            if (Game.Dungeon.PlayerDeathOccured)
+                return CombatResults.DefenderDied;
             player.NotifyAttack(this);
 
             //Do we hit the player?
@@ -569,7 +571,8 @@ namespace RogueBasin
                 var modifiedDamaged = (int)Math.Floor(player.CalculateDamageModifierForAttacksOnPlayer(this) * damage);
 
                 RvipInput.Killer = SingleDescription; //RVIP 9: beacon killer
-                player.ApplyDamageToPlayer(modifiedDamaged);
+                var source = attack == null ? SingleDescription : SingleDescription + " " + attack;
+                player.ApplyDamageToPlayer(modifiedDamaged, "Killed by " + source + " (" + modifiedDamaged + " HP damage).");
 
                 //Is the player dead, if so kill it?
                 if (player.Hitpoints <= 0)
@@ -578,13 +581,7 @@ namespace RogueBasin
                     //Message queue string
                     string combatResultsMsg = "MvP " + this.Representation + " Dam: base: " + damage + " mod: " + modifiedDamaged + " HP: " + monsterOrigHP + "->" + player.Hitpoints + " killed";
                     
-                    //string playerMsg = "The " + this.SingleDescription + " hits you. You die.";
-                    //string playerMsg = HitsPlayerCombatString() + " R. E. E. D. DESTROYED!";
-                    //Game.MessageQueue.AddMessage(playerMsg);
                     LogFile.Log.LogEntryDebug(combatResultsMsg, LogDebugLevel.Medium);
-
-                    //Game.Dungeon.SetPlayerDeath("was knocked out by a " + this.SingleDescription);
-
                     return CombatResults.DefenderDied;
                 }
 
