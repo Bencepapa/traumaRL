@@ -84,6 +84,36 @@ namespace RogueBasin.Items
             get { return id; }
         }
 
+        /// <summary>
+        /// Id of the door or objective this clue is for
+        /// </summary>
+        public string ParentId
+        {
+            get { return parentId; }
+        }
+
+        /// <summary>
+        /// Text for clues that have no name of their own, only a number
+        /// </summary>
+        public string ProgressDescription(int count)
+        {
+            int needed = mapClue.LockedDoor != null ? mapClue.LockedDoor.NumCluesRequired : mapClue.LockedObjective.NumCluesRequired;
+            string progress = ": " + Math.Min(count, needed) + "/" + needed;
+
+            switch (parentId)
+            {
+                case "medical-security":
+                    return "Cameras destroyed" + progress;
+                case "prime-self-destruct":
+                    return "Computer nodes destroyed" + progress;
+                case "self-destruct":
+                    return "Reactor primed for self-destruct";
+            }
+
+            string name = parentId.Replace('-', ' ').Replace('_', ' ');
+            return needed > 1 ? name + progress : name;
+        }
+
         public override string SingleItemDescription
         {
             get { return id; }

@@ -1489,10 +1489,12 @@ namespace RogueBasin {
             int inventoryListH = inventoryBL.y - inventoryTL.y - 4;
 
             var allPlayerClueItems = Game.Dungeon.Player.Inventory.GetItemsOfType<Items.Clue>();
-            var allPlayerClues = allPlayerClueItems.Select(i => i.ClueDescription);
-            var noCluesForDoors = allPlayerClues.GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
+            var keyCards = allPlayerClueItems.Where(i => i.ClueDescription != "").GroupBy(i => i.ClueDescription)
+                .Select(g => "(" + g.Count() + ") " + g.Key).ToList();
 
-            var keyCards = noCluesForDoors.Select(kv => "(" + kv.Value + ") " + kv.Key).ToList();
+            //Clues without a name are progress towards a door or objective, e.g. destroyed cameras
+            keyCards.AddRange(allPlayerClueItems.Where(i => i.ClueDescription == "").GroupBy(i => i.ParentId)
+                .Select(g => g.First().ProgressDescription(g.Count())));
             RvipLogLines = keyCards;
             RvipReadingKeyCards = true;
             try

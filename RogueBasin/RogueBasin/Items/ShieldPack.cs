@@ -41,6 +41,11 @@ namespace RogueBasin.Items
             return true;
         }
 
+        public override string WastedReason(Player player)
+        {
+            return player.Shield >= player.MaxShield ? "Shields already full." : null;
+        }
+
         public override bool OnDrop(Creature droppingCreature)
         {
             this.AddEffect(new ItemEffects.Decay(decayDuration));

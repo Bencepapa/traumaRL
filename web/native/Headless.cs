@@ -1,7 +1,7 @@
 /* RVIP ASan substitute: runs TraumaRL natively, headless.
    usage: TraumaNative [seed] [randomkeys]   (env SCRIPT = keys first: chars, ~ Enter, ` Escape, } { arrow down/up, 8246 etc. are
    digits, _ no key for one tick; NOMON=1 removes monsters, MSGS=1 prints new messages; DUMP=1 prints the last screen; TRACE=1 prints each key). Keys come immediately, so every
-   tick of the event loop gets one. LOGS=1 gives the player every log and key card and prints what SCRIPT=____L__ (logs) or SCRIPT=____C__ (cards) shows; GRAPH_TEST=1 (with SAVE=1) checks the save round trip; BREACH_TEST=1 checks destructible terrain after reaching the map. Exit 0 = success, 2 = crash. */
+   tick of the event loop gets one. LOGS=1 gives the player every log and key card and prints what SCRIPT=____L__ (logs) or SCRIPT=____C__ (cards) shows; GRAPH_TEST=1 (with SAVE=1) checks the save round trip; PICKUP_TEST=1 checks ammo and shield packs; BREACH_TEST=1 checks destructible terrain after reaching the map. Exit 0 = success, 2 = crash. */
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,6 +29,7 @@ namespace RogueBasin{
 		}
 		public string WaitKey(int ms){
 			string k;
+			if(Environment.GetEnvironmentVariable("PICKUP_TEST") != null && Game.Base?.RvipAtCmd == true){ PickupTest(); Finish(0); }
 			if (Environment.GetEnvironmentVariable("BREACH_TEST") != null && Game.Base?.RvipAtCmd == true)
 			{
 				BreachTest();
@@ -69,6 +70,24 @@ namespace RogueBasin{
 			var second = RvipGraph.Write(copy);
 			if(!first.AsSpan().SequenceEqual(second)) throw new InvalidOperationException("Save round trip changed the game state (" + first.Length + " and " + second.Length + " bytes)");
 			Console.WriteLine("Graph round trip passed: " + first.Length + " bytes, write " + write + " ms, read " + read + " ms");
+		}
+		/// Packs that would be wasted stay on the floor, others are used up.
+		static void PickupTest(){
+			var d = Game.Dungeon; var p = d.Player;
+			void Check(bool ok, string what){ if(!ok) throw new InvalidOperationException(what); }
+			foreach(var other in d.ItemsAtSpace(p.LocationLevel, p.LocationMap).ToList()) d.RemoveItem(other);
+			bool Taken(Item item){ d.AddItem(item, p.LocationLevel, p.LocationMap); d.PickUpItemInSpace(); bool taken = !d.ItemsAtSpace(p.LocationLevel, p.LocationMap).Contains(item); if(!taken) d.RemoveItem(item); return taken; }
+			p.Shield = p.MaxShield; p.FullAmmo();
+			Check(!Taken(new Items.ShieldPack()), "Shield pack wasted at full shields");
+			Check(!Taken(new Items.AmmoPack()), "Ammo pack wasted with full weapons");
+			p.Shield = 10;
+			Check(Taken(new Items.ShieldPack()) && p.Shield > 10, "Shield pack not used");
+			var gun = p.Inventory.Items.OfType<RangedWeapon>().First(); gun.Ammo = 0;
+			Check(Taken(new Items.AmmoPack()) && gun.Ammo == gun.MaxAmmo(), "Ammo pack not used");
+			foreach(var m in d.Monsters.Where(m => m is Creatures.Camera || m is Creatures.ComputerNode).ToList()) foreach(var c in m.Inventory.GetItemsOfType<Items.Clue>().ToList()) p.Inventory.AddItemNotFromDungeon(c);
+			foreach(var g in p.Inventory.GetItemsOfType<Items.Clue>().Where(c => c.ClueDescription == "").GroupBy(c => c.ParentId)) Console.WriteLine("CLUES " + g.First().ProgressDescription(3) + " | " + g.First().ProgressDescription(g.Count()));
+			foreach(var m in Game.MessageQueue.messageHistory.Reverse().Take(6).Reverse()) Console.WriteLine("MSG " + m);
+			Console.WriteLine("Pickup checks passed.");
 		}
 		static void BreachTest()
 		{

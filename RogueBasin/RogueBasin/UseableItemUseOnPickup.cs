@@ -22,6 +22,14 @@ namespace RogueBasin
             set;
         }
 
+        /// <summary>
+        /// Why picking this up now would waste it, or null. A wasted item stays on the floor.
+        /// </summary>
+        public virtual string WastedReason(Player player)
+        {
+            return null;
+        }
+
         public override bool OnPickup(Creature pickupCreature) {
             return Use(pickupCreature);
         }

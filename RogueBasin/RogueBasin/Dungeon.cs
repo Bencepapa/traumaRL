@@ -2886,6 +2886,13 @@ namespace RogueBasin
 
             foreach (var item in itemToPickUp)
             {
+                var wasted = (item as UseableItemUseOnPickup)?.WastedReason(player);
+                if (wasted != null)
+                {
+                    Game.MessageQueue.AddMessage(wasted + " You leave the " + item.SingleItemDescription.ToLower() + ".");
+                    continue;
+                }
+
                 Game.MessageQueue.AddMessage(item.SingleItemDescription + " picked up.");
 
                 item.OnPickup(player);

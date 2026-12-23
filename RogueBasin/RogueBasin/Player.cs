@@ -2812,6 +2812,14 @@ namespace RogueBasin
             }
         }
 
+        /// <summary>
+        /// Is there a ranged weapon that an ammo pack would reload?
+        /// </summary>
+        internal bool NeedsAmmo()
+        {
+            return Inventory.Items.OfType<RangedWeapon>().Any(w => w.RemainingAmmo() < w.MaxAmmo());
+        }
+
         internal void AddAmmoToCurrentWeapon()
         {
             var equippedWeapon = GetEquippedWeaponAsItem() as RangedWeapon;

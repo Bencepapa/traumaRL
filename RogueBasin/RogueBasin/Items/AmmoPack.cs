@@ -34,6 +34,11 @@ namespace RogueBasin.Items
             return true;
         }
 
+        public override string WastedReason(Player player)
+        {
+            return player.NeedsAmmo() ? null : "All weapons fully loaded.";
+        }
+
         public override bool OnDrop(Creature droppingCreature)
         {
             this.AddEffect(new ItemEffects.Decay(decayDuration));
