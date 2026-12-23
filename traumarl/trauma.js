@@ -12,10 +12,10 @@
  * page asks for it when the tab is hidden and on leaving (only at the command
  * prompt, only if time moved), keeps it in the same database and hands it to the
  * worker on load (resume). The game deletes it at death or victory. A save takes
- * ~1 s in the wasm interpreter; the page also asks every 5 minutes. Leaving with an
+ * ~1 s in the wasm interpreter (RvipGraph.cs); the page also asks every 5 minutes. Leaving with an
  * unsaved run shows the browser's "Leave site?" and saves meanwhile (Stay = kept).
  */
-const SLOT = 48, NSLOT = 64, SPR = 16;   /* sheet sprite size: TraumaSprites.png as shipped, never pre-scaled */
+const SLOT = 64, NSLOT = 64, SPR = 16;   /* sheet sprite size: TraumaSprites.png as shipped, never pre-scaled */
 /* map cell size: whole multiples of the 16 px sprite only (RVIP 5.8), A−/A+ on the Map title bar.
    The WM keeps the map's size like every window's (state.fs.map, 8..11); here it is a step:
    8 -> 16 px, 9 -> 32, 10 -> 48, 11 -> 64. */
@@ -37,11 +37,6 @@ const hex = c => '#' + (c & 0xffffff).toString(16).padStart(6, '0');
 let worker, ring, db, scr = null, info = { texts: [] }, dirty = false, sheet, sheetData, ended = false;
 let onStored = null, manualSaveTimer, wm = null, L = { wm: null, face: '', sound: false }, saveT = 0;
 const cache = new Map(), icons = new Map();
-const soundCues = {
-	alarm: { file: 'pickup', volume: .35 },
-	emp: { file: 'miss', volume: .5 },
-	explosion: { file: 'kill', volume: .55 }
-};
 
 const SAV = 'traumarl.sav';
 const app = RvipApp({
@@ -59,6 +54,44 @@ const app = RvipApp({
 	noSave: 'No saved run yet. Use Save game from the command menu.',
 	helpText: 'Press ? in the game for its key help; Enter opens the command menu.'
 });
+
+/* ---------- sound ----------
+   Sounds arrive with the frame they belong to and start at once, on top of each other: nothing is
+   queued. What cannot be heard now (page hidden, audio still locked, file not loaded) is dropped. */
+const soundVolume = { fire: .5, rifle: .5, shotgun: .6, laser: .4, enemyfire: .3, throw: .35, hit: .45, miss: .3, hurt: .55, kill: .5,
+	explosion: .7, emp: .5, alarm: .4, pickup: .35, elevator: .4, death: .6, win: .5 };
+/* seconds after the shot lands, so a hit, the kill and the player's own pain can be told apart */
+const impactOrder = { hit: 0, miss: 0, explosion: 0, emp: 0, kill: .06, hurt: .09 };
+const soundBuffers = new Map(), soundStarted = new Map();
+let audio = null;
+function unlockSound() {
+	if (!L.sound) return;
+	if (!audio) {
+		audio = new AudioContext({ latencyHint: 'interactive' });
+		for (const name of Object.keys(soundVolume))
+			fetch('sound/' + name + '.wav').then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); })
+				.then(data => audio.decodeAudioData(data)).then(buffer => soundBuffers.set(name, buffer))
+				.catch(err => console.warn('Sound ' + name + ' is unavailable:', err));
+	}
+	if (audio.state === 'suspended') audio.resume();
+}
+function playSounds(names, travel = 0) {   /* travel: ms until this frame's bullets land */
+	if (!L.sound || document.hidden || audio?.state !== 'running') return;
+	const thrown = names.includes('throw') ? 120 : 0;
+	for (const name of new Set(names)) {
+		const buffer = soundBuffers.get(name);
+		if (!buffer) continue;
+		const start = audio.currentTime + (name in impactOrder ? Math.max(travel, thrown) / 1000 + impactOrder[name] : 0);
+		if (start - (soundStarted.get(name) ?? -1) < .05) continue;
+		soundStarted.set(name, start);
+		const source = audio.createBufferSource(), gain = audio.createGain();
+		source.buffer = buffer;
+		source.playbackRate.value = name in impactOrder || /fire|rifle|shotgun|laser/.test(name) ? .94 + Math.random() * .12 : 1;
+		gain.gain.value = soundVolume[name];
+		source.connect(gain).connect(audio.destination);
+		source.start(start);
+	}
+}
 
 /* ---------- cross-origin isolation (SharedArrayBuffer) ---------- */
 async function isolate() {
@@ -250,13 +283,15 @@ function heldImpactTile(level, x, y, now) {
 		&& shot.before && now < shot.start + shot.travel)?.before;
 }
 function queueBulletEffects(shots, previousInfo, previousCells) {
-	if (!shots || reduceMotion.matches) return;
+	if (!shots || reduceMotion.matches) return 0;
+	let longest = 0;
 	const start = performance.now();
 	for (const [level, x, y, endX, endY, ...cover] of shots) {
 		const color = typeof cover[0] === 'number' ? hex(cover.shift()) : '#fff0b0';
 		const dx = endX - x, dy = endY - y;
 		const length = Math.hypot(dx, dy);
 		const travel = Math.max(32, Math.min(170, 22 * length));
+		longest = Math.max(longest, travel);
 		const before = heldImpactTile(level, endX, endY, start)
 			|| readMapTile(previousInfo, previousCells, level, endX, endY);
 		bulletEffects.push({ level, x, y, dx, dy, endX, endY, start, travel, color, before, cover: cover.map(([cx, cy, type]) => ({
@@ -269,6 +304,7 @@ function queueBulletEffects(shots, previousInfo, previousCells) {
 			})
 		})) });
 	}
+	return longest;
 }
 
 function drawBulletEffects(g, cell, map) {
@@ -542,23 +578,14 @@ function createFisheyeRenderer() {
 		gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
 			precision highp float;
 			uniform sampler2D image;
-			uniform vec2 canvasSize;
-			uniform vec4 mapRect;
+			uniform vec2 size;
+			uniform vec2 margin;
 			uniform float strength;
 			void main() {
-				vec2 pixel = vec2(gl_FragCoord.x, canvasSize.y - gl_FragCoord.y);
-				vec2 local = pixel - mapRect.xy;
-				vec2 size = mapRect.zw;
-				if (all(greaterThanEqual(local, vec2(0.0))) && all(lessThan(local, size))) {
-					vec2 delta = local - size * 0.5;
-					local += delta * (strength * dot(delta, delta) / (dot(size, size) * 0.25));
-					if (any(lessThan(local, vec2(0.0))) || any(greaterThanEqual(local, size))) {
-						gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-						return;
-					}
-					pixel = local + mapRect.xy;
-				}
-				gl_FragColor = texture2D(image, pixel / canvasSize);
+				vec2 local = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
+				vec2 delta = local - size * 0.5;
+				local += delta * (strength * dot(delta, delta) / (dot(size, size) * 0.25));
+				gl_FragColor = texture2D(image, (local + margin) / (size + 2.0 * margin));
 			}
 		`));
 		gl.linkProgram(program);
@@ -578,155 +605,290 @@ function createFisheyeRenderer() {
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-	const canvasSize = gl.getUniformLocation(program, 'canvasSize');
-	const mapRect = gl.getUniformLocation(program, 'mapRect');
+	const size = gl.getUniformLocation(program, 'size');
+	const margin = gl.getUniformLocation(program, 'margin');
 	const amount = gl.getUniformLocation(program, 'strength');
 	const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-	return (input, g, cell, map, strength) => {
-		const { width, height } = input;
-		if (gl.isContextLost() || width > maxSize || height > maxSize) return false;
+	/* input: the window's map plus a margin (in pixels) on every side; the bent map covers the window without gaps */
+	return (input, g, x, y, marginX, marginY, strength) => {
+		if (gl.isContextLost() || input.width > maxSize || input.height > maxSize) return false;
+		const width = input.width - 2 * marginX, height = input.height - 2 * marginY;
 		if (output.width !== width || output.height !== height) {
 			output.width = width;
 			output.height = height;
 			gl.viewport(0, 0, width, height);
 		}
-		gl.uniform2f(canvasSize, width, height);
-		gl.uniform4f(mapRect, map.offsetX * cell, map.offsetY * cell, map.mapWidth * cell, map.mapHeight * cell);
+		gl.uniform2f(size, width, height);
+		gl.uniform2f(margin, marginX, marginY);
 		gl.uniform1f(amount, strength);
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, input);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-		g.drawImage(output, 0, 0);
+		g.drawImage(output, x, y);
 		return true;
 	};
 }
 
+const singleWindow = () => !touchLayout && wm.mode() === 'single';
+function drawCell(g, layers, offset, structure, x, y, cell) {
+	const wall = structure >= '0' && structure <= '9' || structure >= 'a' && structure <= 'f';
+	for (let l = 0, n = layers[offset]; l < n; l++) {
+		const p = offset + 1 + l * 3, id = layers[p];
+		const tile = l === 0 && wall
+			? connectedWall(parseInt(structure, 16), id, layers[p + 1], layers[p + 2]) : sprite(id, layers[p + 1], layers[p + 2]);
+		drawMapTile(g, tile, x, y, cell, rotateDoor(structure, id) ? id : 0);
+	}
+}
+
+/* The map the game sent, at sheet size. Only cells that differ from the last frame are redrawn, so
+   scrolling and effects cost one image copy instead of thousands of sprites. */
+const mapTiles = document.createElement('canvas');
+let tilesDrawn = null;
+function updateMapTiles() {
+	const connected = !!L.connectedWalls, old = tilesDrawn;
+	if (old && old.cells === scr && old.connected === connected) return;
+	const [left, top, w, h] = info.map, [ox, oy, level] = info.mapOrigin;
+	const stride = info.stride || info.cols, size = 1 + info.layers * 3;
+	const walls = connected && info.architecture || '';
+	const g = mapTiles.getContext('2d');
+	const keep = old && old.connected === connected && old.level === level && old.w === w && old.h === h;
+	const dx = keep ? ox - old.ox : 0, dy = keep ? oy - old.oy : 0;
+	if (!keep) {
+		mapTiles.width = w * SPR;
+		mapTiles.height = h * SPR;
+	} else if (dx || dy) {
+		g.globalCompositeOperation = 'copy';
+		g.drawImage(mapTiles, -dx * SPR, -dy * SPR);
+		g.globalCompositeOperation = 'source-over';
+	}
+	g.imageSmoothingEnabled = false;
+	g.fillStyle = '#000';
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const offset = ((top + y) * stride + left + x) * size;
+		const px = x + dx, py = y + dy;
+		if (keep && px >= 0 && px < w && py >= 0 && py < h && walls[y * w + x] === old.walls[py * w + px]) {
+			const before = ((old.top + py) * old.stride + old.left + px) * size;
+			let k = scr[offset] * 3;
+			if (scr[offset] === old.cells[before]) while (k && scr[offset + k] === old.cells[before + k]) k--;
+			else k = 1;
+			if (!k) continue;
+		}
+		g.fillRect(x * SPR, y * SPR, SPR, SPR);
+		drawCell(g, scr, offset, walls[y * w + x] || '.', x * SPR, y * SPR, SPR);
+	}
+	tilesDrawn = { cells: scr, connected, level, w, h, left, top, stride, ox, oy, walls };
+}
+
+/* The game's whole 60x35 screen: movies, history, end screen, one-window mode. */
+function drawScreen(g, cell, classic) {
+	const stride = info.stride || info.cols, size = 1 + info.layers * 3;
+	for (let y = 0; y < info.rows; y++) for (let x = 0; x < info.cols; x++)
+		drawCell(g, scr, (y * stride + x) * size, '.', x * cell, y * cell, cell);
+	g.font = Math.round(cell * (classic ? 18 : 14) / SPR) + (classic ? 'px alexis, monospace' : 'px monospace');
+	g.textBaseline = 'top';
+	for (const [x, y, rgb, s] of info.texts) {
+		if (y >= info.rows || x >= info.cols) continue;
+		g.fillStyle = hex(rgb);
+		g.fillText(s, x * cell, y * cell - cell / SPR);
+	}
+}
+
+function drawRoute(g, cell, map) {
+	if (!info.route?.length || info.aimMode) return;
+	const [ox, oy] = map.origin, tiles = info.route;
+	const destination = tiles[tiles.length - 1];
+	const [tx, ty] = info.routeTarget || destination;
+	const highlight = destination[0] === tx && destination[1] === ty ? tiles : [...tiles, [tx, ty]];
+	highlight.forEach(([x, y], i) => {
+		const left = (x - ox + map.offsetX) * cell, top = (y - oy + map.offsetY) * cell;
+		const end = i === highlight.length - 1;
+		g.fillStyle = end ? '#379aff8a' : '#327ae869';
+		g.fillRect(left + 1, top + 1, cell - 2, cell - 2);
+		if (end) {
+			g.strokeStyle = '#90cbff';
+			g.strokeRect(left + 1.5, top + 1.5, cell - 3, cell - 3);
+		}
+	});
+}
+
+/* A target keeps its old look until the bullet reaches it. */
+function drawPendingImpacts(g, cell, map) {
+	if (reduceMotion.matches) return;
+	const now = performance.now(), [ox, oy, level] = map.origin, drawn = new Set();
+	for (const shot of bulletEffects) {
+		const key = shot.endX + ',' + shot.endY;
+		if (shot.level !== level || !shot.before || now >= shot.start + shot.travel || drawn.has(key)) continue;
+		drawn.add(key);
+		const col = shot.endX - ox, row = shot.endY - oy;
+		if (col < 0 || col >= map.mapWidth || row < 0 || row >= map.mapHeight) continue;
+		const x = (col + map.offsetX) * cell, y = (row + map.offsetY) * cell;
+		g.fillStyle = '#000';
+		g.fillRect(x, y, cell, cell);
+		drawCell(g, shot.before, 0, L.connectedWalls && info.architecture?.[row * map.mapWidth + col] || '.', x, y, cell);
+	}
+}
+
+/* offsetX, offsetY: where the frame's first cell lies on the canvas, in cells */
+function drawMapLayers(g, cell, offsetX, offsetY) {
+	const [, , mapWidth, mapHeight] = info.map;
+	/* whole pixels, or neighbouring sprites would blur into each other */
+	const map = { origin: info.mapOrigin, mapWidth, mapHeight, offsetX: Math.round(offsetX * cell) / cell, offsetY: Math.round(offsetY * cell) / cell };
+	g.imageSmoothingEnabled = false;
+	g.drawImage(mapTiles, 0, 0, mapWidth * SPR, mapHeight * SPR,
+		Math.round(offsetX * cell), Math.round(offsetY * cell), mapWidth * cell, mapHeight * cell);
+	if (bulletEffects.length) drawPendingImpacts(g, cell, map);
+	drawRoute(g, cell, map);
+	drawMapAnnotations(g, cell, map);
+	if (bulletEffects.length) drawBulletEffects(g, cell, map);
+	if (alertPings.length) drawAlertPings(g, cell, map);
+}
+
+const bendInput = document.createElement('canvas');
 function draw() {
 	dirty = false;
 	if (!scr || !sheetData || !wm) return;
 	const scene = $('touch-scene');
 	scene.hidden = !touchLayout || !info.full || !!info.readLog || !!info.sceneLines;
 	if (info.readLog || info.sceneLines) { drawnMap = null; return; }
-	const showScene = !scene.hidden;
-	const cv = (showScene ? scene : $('map')).querySelector('canvas');
-	const C = info.stride || info.cols, S = 1 + info.layers * 3, cell = showScene ? SPR : mapCell();
-	/* whole-screen views (movies, history, end screen) and one-window mode: the game's full screen; else its map viewport */
-	const [x0, y0, w, h] = info.full || (!touchLayout && wm.mode() === 'single') ? [0, 0, info.cols, info.rows] : info.map;
-	if (cv.width !== w * cell || cv.height !== h * cell) { cv.width = w * cell; cv.height = h * cell; }
-	const body = showScene ? scene : $('map');
+	const showScene = !scene.hidden, body = showScene ? scene : $('map');
+	const cv = body.querySelector('canvas'), cell = showScene ? SPR : mapCell();
+	const showMap = !info.full && !!info.mapOrigin, single = singleWindow();
+	const [w, h] = windowCells(cell);
+	const [columns, rows] = !showMap || single ? [info.cols, info.rows] : [w, h];
+	if (cv.width !== columns * cell || cv.height !== rows * cell) { cv.width = columns * cell; cv.height = rows * cell; }
 	const scale = showScene ? Math.min(1, body.clientWidth / cv.width, body.clientHeight / cv.height) : 1;
-	cv.style.width = cv.width * scale + 'px'; cv.style.height = cv.height * scale + 'px';
-	drawnMap = !info.full && info.mapOrigin ? {
-		origin: info.mapOrigin, w, h, offsetX: info.map[0] - x0, offsetY: info.map[1] - y0,
-		mapWidth: info.map[2], mapHeight: info.map[3], aim: info.aimMode, move: info.atCmd, fisheye: 0
-	} : null;
+	const width = cv.width * scale, height = cv.height * scale;
+	cv.style.width = width + 'px'; cv.style.height = height + 'px';
 	const g = cv.getContext('2d');
-	const architecture = L.connectedWalls && drawnMap && info.architecture;
 	g.imageSmoothingEnabled = false;
-	const pendingImpacts = new Map();
-	if (drawnMap && bulletEffects.length && !reduceMotion.matches) {
-		const now = performance.now(), [ox, oy, level] = drawnMap.origin;
-		for (const shot of bulletEffects) {
-			if (shot.level !== level || !shot.before || now >= shot.start + shot.travel) continue;
-			const col = shot.endX - ox, row = shot.endY - oy;
-			if (col < 0 || col >= drawnMap.mapWidth || row < 0 || row >= drawnMap.mapHeight) continue;
-			const key = (row + drawnMap.offsetY) * w + col + drawnMap.offsetX;
-			if (!pendingImpacts.has(key)) pendingImpacts.set(key, shot.before);
-		}
-	}
 	g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
-	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const previous = pendingImpacts.get(y * w + x);
-		const layers = previous || scr;
-		const o = previous ? 0 : (x0 + x + (y0 + y) * C) * S, n = layers[o];
-		let structure = '.';
-		if (architecture) {
-			const col = x - drawnMap.offsetX, row = y - drawnMap.offsetY;
-			if (col >= 0 && col < drawnMap.mapWidth && row >= 0 && row < drawnMap.mapHeight)
-				structure = architecture[row * drawnMap.mapWidth + col] || '.';
-		}
-		const wall = structure >= '0' && structure <= '9' || structure >= 'a' && structure <= 'f';
-		for (let l = 0; l < n; l++) {
-			const p = o + 1 + l * 3, id = layers[p];
-			const tile = l === 0 && wall
-				? connectedWall(parseInt(structure, 16), id, layers[p + 1], layers[p + 2]) : sprite(id, layers[p + 1], layers[p + 2]);
-			drawMapTile(g, tile, x * cell, y * cell, cell, rotateDoor(structure, id) ? id : 0);
-		}
-	}
-	if (drawnMap && info.route?.length && !info.aimMode) {
-		const [ox, oy] = info.mapOrigin;
-		const tiles = info.route;
-		const [tx, ty] = info.routeTarget || tiles[tiles.length - 1];
-		const destination = tiles[tiles.length - 1];
-		const highlight = destination[0] === tx && destination[1] === ty ? tiles : [...tiles, [tx, ty]];
-		highlight.forEach(([x, y], i) => {
-			const col = x - ox + drawnMap.offsetX, row = y - oy + drawnMap.offsetY;
-			if (col < 0 || row < 0 || col >= w || row >= h) return;
-			const end = i === highlight.length - 1;
-			g.fillStyle = end ? '#379aff8a' : '#327ae869';
-			g.fillRect(col * cell + 1, row * cell + 1, cell - 2, cell - 2);
-			if (end) {
-				g.strokeStyle = '#90cbff';
-				g.strokeRect(col * cell + 1.5, row * cell + 1.5, cell - 3, cell - 3);
-			}
-		});
-	}
-	const nativeScene = showScene && L.uiFont !== 'classic';
-	g.font = Math.round(cell * (nativeScene ? 14 : 18) / SPR) + (nativeScene ? 'px monospace' : 'px alexis, monospace');
-	g.textBaseline = 'top';
-	for (const [x, y, rgb, s] of info.texts) {
-		if (y < y0 || y >= y0 + h || x < x0 || x >= x0 + w) continue;
-		g.fillStyle = hex(rgb); g.fillText(s, (x - x0) * cell, (y - y0) * cell - cell / SPR);
-	}
-	if (drawnMap) {
-		drawMapAnnotations(g, cell, drawnMap);
-		if (bulletEffects.length) drawBulletEffects(g, cell, drawnMap);
-		if (alertPings.length) drawAlertPings(g, cell, drawnMap);
+	if (!showMap || single) drawScreen(g, cell, !showScene || L.uiFont === 'classic');
+	drawnMap = null;
+	if (showMap) {
+		const view = mapView(w, h), [ox, oy] = info.mapOrigin;
+		const [x, y] = single ? [2, 6] : [0, 0];   /* the map's place on the game's own screen */
+		updateMapTiles();
+		let bent = false;
 		if (L.fisheye) {
 			if (fisheyeRenderer === undefined) fisheyeRenderer = createFisheyeRenderer();
-			if (fisheyeRenderer?.(cv, g, cell, drawnMap, L.fisheye)) drawnMap.fisheye = L.fisheye;
+			if (fisheyeRenderer) {
+				const { bendX, bendY } = mapFrame(cell);
+				const inputWidth = (w + 2 * bendX) * cell, inputHeight = (h + 2 * bendY) * cell;
+				if (bendInput.width !== inputWidth || bendInput.height !== inputHeight) { bendInput.width = inputWidth; bendInput.height = inputHeight; }
+				const input = bendInput.getContext('2d');
+				input.fillStyle = '#000'; input.fillRect(0, 0, inputWidth, inputHeight);
+				drawMapLayers(input, cell, ox - view.x + bendX, oy - view.y + bendY);
+				bent = fisheyeRenderer(bendInput, g, x * cell, y * cell, bendX * cell, bendY * cell, L.fisheye);
+			}
 		}
+		if (!bent) {
+			g.save();
+			g.beginPath();
+			g.rect(x * cell, y * cell, w * cell, h * cell);
+			g.clip();
+			g.fillStyle = '#000'; g.fillRect(x * cell, y * cell, w * cell, h * cell);
+			drawMapLayers(g, cell, ox - view.x + x, oy - view.y + y);
+			g.restore();
+		}
+		drawnMap = { view: { x: view.x, y: view.y }, level: info.mapOrigin[2], x, y, w, h, columns, rows,
+			aim: info.aimMode, move: info.atCmd, fisheye: bent ? L.fisheye : 0 };
 	}
-	/* the game centres its own viewport on the hero: the page centres that viewport in the window
-	   (scrolls it when the window is smaller, clamped at the edges) */
-	const width = cv.width * scale, height = cv.height * scale;
+	/* the page centres the canvas in the window (scrolls it when the window is smaller, clamped at the edges) */
 	if (!showScene) {
 		RvipWM.center(cv, width / 2, height / 2, width, height);
-		view(cell);
+		sendView(cell);
 	}
 }
-/* the map view follows the Map window: cells that fit (the game's own 37x27 in one-window mode) */
-let lastView = '';
-function view(cell) {
-	const b = $('map');
-	const v = !touchLayout && wm.mode() === 'single' ? '37,27' : mapViewSize(b, cell).join(',');
-	if (v !== lastView && app.running) { lastView = v; sendKey('RvipView', v, ''); }
+
+/* ---------- camera ----------
+   The game draws a frame larger than the window: SCROLL_MARGIN cells for scrolling, plus what the
+   fisheye pulls in at the edges. While the player scrolls, the page moves this frame at once and asks
+   the game for the next one; `pan` is the wanted top-left cell until the game has caught up. */
+const SCROLL_MARGIN = 5;
+let pan = null, lastView = '', cameraRequest = 0, cameraSent = '', cameraSentAt = 0, panTimer;
+
+function windowCells(cell) {   /* map cells that fit the window; one-window mode has the game's own 37x27 */
+	return singleWindow() ? [37, 27] : mapViewSize($('map'), cell);
 }
 function mapViewSize(body, cell) {
 	return [Math.max(5, Math.floor(body.clientWidth / cell)), Math.max(5, Math.floor(body.clientHeight / cell))];
 }
+function mapFrame(cell) {
+	const [w, h] = windowCells(cell), bend = fisheyeRenderer === null ? 0 : L.fisheye || 0;
+	const bendX = Math.ceil(w * bend / 2), bendY = Math.ceil(h * bend / 2);
+	const marginX = bendX + SCROLL_MARGIN, marginY = bendY + SCROLL_MARGIN;
+	return { w, h, bendX, bendY, marginX, marginY, size: [w + 2 * marginX, h + 2 * marginY, marginX, marginY].join(',') };
+}
+function sendView(cell) {
+	const { size } = mapFrame(cell);
+	if (size !== lastView && app.running && !pan) { lastView = size; sendKey('RvipView', size, ''); }
+}
+function mapView(w, h) {   /* the map cell at the window's top left */
+	const [ox, oy, level] = info.mapOrigin;
+	if (pan?.level === level) return pan;
+	return { x: ox + Math.floor(info.map[2] / 2) - Math.floor(w / 2), y: oy + Math.floor(info.map[3] / 2) - Math.floor(h / 2) };
+}
 function redraw() { if (!dirty) { dirty = true; requestAnimationFrame(draw); } }
+
+/* pointer -> window cell (fractions kept), with the fisheye taken into account */
 function mapPointer(canvas, frame, pointer) {
 	const rect = canvas.getBoundingClientRect();
-	const x = (pointer.x - rect.left) * frame.w / rect.width - frame.offsetX;
-	const y = (pointer.y - rect.top) * frame.h / rect.height - frame.offsetY;
-	return fisheyeSource(x, y, frame.mapWidth, frame.mapHeight, frame.fisheye);
+	const x = (pointer.x - rect.left) * frame.columns / rect.width - frame.x;
+	const y = (pointer.y - rect.top) * frame.rows / rect.height - frame.y;
+	return { ...fisheyeSource(x, y, frame.w, frame.h, frame.fisheye), inside: x >= 0 && y >= 0 && x < frame.w && y < frame.h };
 }
 function mapAnchor(canvas, frame, pointer) {
-	const [ox, oy, level] = frame.origin;
 	const { x, y } = mapPointer(canvas, frame, pointer);
-	return { x: ox + x, y: oy + y, level };
+	return { x: frame.view.x + x, y: frame.view.y + y, level: frame.level };
 }
-function cameraAt(anchor, cursor) {
-	const body = $('map'), rect = body.getBoundingClientRect(), cell = mapCell();
-	const single = !touchLayout && wm.mode() === 'single';
-	const [w, h] = single ? [37, 27] : mapViewSize(body, cell);
-	const left = rect.left + body.clientLeft + Math.floor((body.clientWidth - w * cell) / 2);
-	const top = rect.top + body.clientTop + Math.floor((body.clientHeight - h * cell) / 2);
-	const local = single ? mapPointer(body.querySelector('canvas'), drawnMap, cursor)
-		: fisheyeSource((cursor.x - left) / cell, (cursor.y - top) / cell, w, h, drawnMap.fisheye);
-	const x = Math.round(anchor.x - local.x);
-	const y = Math.round(anchor.y - local.y);
-	return { size: w + ',' + h, position: [w, h, x, y, anchor.level].join(',') };
+/* Scroll so that the map point `anchor` lies under the cursor. held: more movement will follow. */
+function moveCamera(anchor, cursor, held) {
+	const body = $('map'), cell = mapCell(), [w, h] = windowCells(cell);
+	let local;
+	if (singleWindow()) local = mapPointer(body.querySelector('canvas'), drawnMap, cursor);
+	else {
+		const rect = body.getBoundingClientRect();
+		const left = rect.left + body.clientLeft + Math.floor((body.clientWidth - w * cell) / 2);
+		const top = rect.top + body.clientTop + Math.floor((body.clientHeight - h * cell) / 2);
+		local = fisheyeSource((cursor.x - left) / cell, (cursor.y - top) / cell, w, h, drawnMap ? drawnMap.fisheye : 0);
+	}
+	const [mapWidth, mapHeight] = info.mapSize;
+	pan = {
+		x: Math.max(1 - w, Math.min(mapWidth - 1, anchor.x - local.x)),
+		y: Math.max(1 - h, Math.min(mapHeight - 1, anchor.y - local.y)),
+		level: anchor.level, held
+	};
+	sendCamera();
+	if (!held) expectCamera();
+	redraw();
+}
+function sendCamera() {
+	/* one request at a time: the next one leaves when its frame has arrived */
+	if (cameraSent && performance.now() - cameraSentAt < 250) return;
+	const frame = mapFrame(mapCell());
+	const position = [frame.size, Math.round(pan.x) - frame.marginX, Math.round(pan.y) - frame.marginY, pan.level].join(',');
+	if (position === pan.shown) return;
+	cameraRequest = cameraRequest % 9999 + 1;
+	cameraSent = position;
+	cameraSentAt = performance.now();
+	lastView = frame.size;
+	sendKey('RvipCamera', position + ',' + cameraRequest, '');
+}
+function cameraArrived() {
+	if (!cameraSent || info.camera !== cameraRequest) return;
+	const shown = cameraSent;
+	cameraSent = '';
+	if (!pan) return;
+	pan.shown = shown;
+	sendCamera();
+	if (!cameraSent && !pan.held) releasePan();
+}
+function releasePan() { clearTimeout(panTimer); pan = null; cameraSent = ''; redraw(); }
+function expectCamera() { clearTimeout(panTimer); panTimer = setTimeout(() => { if (pan && !pan.held) releasePan(); }, 700); }
+function dropCamera() {   /* the drag ended */
+	if (!pan?.held) return;
+	pan.held = false;
+	sendCamera();
+	if (cameraSent) expectCamera(); else releasePan();
 }
 
 
@@ -787,12 +949,8 @@ function setupTouch() {
 		const anchor = mapAnchor(canvas, frame, event);
 		if (touchLayout) touchZoom = zoom;
 		else desktopWheelZoom = zoom;
-		if (touchLayout || wm.mode() !== 'single') {
-			const camera = cameraAt(anchor, { x: event.clientX, y: event.clientY });
-			lastView = camera.size;
-			sendKey('RvipCamera', camera.position, '');
-		}
-		redraw();
+		if (singleWindow()) redraw();
+		else moveCamera(anchor, { x: event.clientX, y: event.clientY }, false);
 	}, { passive: false });
 	const pointers = new Map();
 	const tapSlop = 8, zoomThreshold = 1.24;
@@ -822,7 +980,7 @@ function setupTouch() {
 			event.preventDefault();
 			if (mousePan || pointers.size) return;
 			mousePan = {
-				...mapAnchor(canvas, drawnMap, event), id: event.pointerId, last: '',
+				...mapAnchor(canvas, drawnMap, event), id: event.pointerId, moved: false,
 				startX: event.clientX, startY: event.clientY,
 			};
 			canvas.setPointerCapture(event.pointerId);
@@ -838,20 +996,16 @@ function setupTouch() {
 
 		const mid = midpoint();
 		gesture = {
-			...mapAnchor(canvas, drawnMap, mid), mid, stepSpan: Math.max(mid.span, 1),
-			last: ''
+			...mapAnchor(canvas, drawnMap, mid), mid, stepSpan: Math.max(mid.span, 1), moved: false
 		};
 	});
 
 	canvas.addEventListener('pointermove', event => {
 		if (mousePan?.id === event.pointerId) {
 			if (info.full || info.menu || info.mapOrigin?.[2] !== mousePan.level
-				|| (!mousePan.last && Math.hypot(event.clientX - mousePan.startX, event.clientY - mousePan.startY) < 3)) return;
-			const camera = cameraAt(mousePan, { x: event.clientX, y: event.clientY });
-			if (camera.position === mousePan.last) return;
-			mousePan.last = camera.position;
-			lastView = camera.size;
-			sendKey('RvipCamera', camera.position, '');
+				|| (!mousePan.moved && Math.hypot(event.clientX - mousePan.startX, event.clientY - mousePan.startY) < 3)) return;
+			mousePan.moved = true;
+			moveCamera(mousePan, { x: event.clientX, y: event.clientY }, true);
 			return;
 		}
 		if (!pointers.has(event.pointerId)) return;
@@ -878,39 +1032,34 @@ function setupTouch() {
 		else if (mid.span <= gesture.stepSpan / zoomThreshold && step > 0) touchZoom = mapZoomLevels[step - 1];
 		if (touchZoom !== previousZoom) gesture.stepSpan = Math.max(mid.span, 1);
 
-		if (!gesture.last && touchZoom === previousZoom
+		if (!gesture.moved && touchZoom === previousZoom
 			&& Math.hypot(mid.x - gesture.mid.x, mid.y - gesture.mid.y) < tapSlop) return;
-		const camera = cameraAt(gesture, mid);
-		if (camera.position === gesture.last) return;
-		gesture.last = camera.position;
-		lastView = camera.size;
-		sendKey('RvipCamera', camera.position, '');
-		redraw();
+		gesture.moved = true;
+		moveCamera(gesture, mid, true);
 	});
 
 	function endPointer(event) {
-		if (mousePan?.id === event.pointerId) { mousePan = null; return; }
+		if (mousePan?.id === event.pointerId) { mousePan = null; dropCamera(); return; }
 		if (!pointers.delete(event.pointerId)) return;
 		const isTap = event.type === 'pointerup' && !hadSecondPointer && tapStart
 			&& Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) <= tapSlop;
-		if (pointers.size < 2) gesture = null;
+		if (pointers.size < 2 && gesture) { gesture = null; dropCamera(); }
 		if (!pointers.size) { tapStart = dragOrigin = null; hadSecondPointer = false; stopDrag(); }
 		if (!isTap) return;
 		const frame = drawnMap;
 		if (!frame || info.full || info.menu || ended || info.reviewingRun || frame.aim !== info.aimMode
 			|| frame.move !== info.atCmd || (!frame.aim && !frame.move)) return;
-		const local = mapPointer(canvas, frame, event);
-		const col = Math.floor(local.x), row = Math.floor(local.y);
-		if (col < 0 || row < 0 || col >= frame.mapWidth || row >= frame.mapHeight) return;
-		const [x, y, level] = frame.origin;
-		sendKey('RvipTap', [frame.aim || 'move', level, x + col, y + row].join(':'), '');
+		if (!mapPointer(canvas, frame, event).inside) return;
+		const { x, y, level } = mapAnchor(canvas, frame, event);
+		const [mapWidth, mapHeight] = info.mapSize;
+		if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return;
+		sendKey('RvipTap', [frame.aim || 'move', level, Math.floor(x), Math.floor(y)].join(':'), '');
 	}
 	canvas.addEventListener('contextmenu', event => { if (drawnMap && !info.full) event.preventDefault(); });
 	canvas.addEventListener('auxclick', event => { if (event.button === 1) event.preventDefault(); });
 	canvas.addEventListener('pointerup', endPointer);
 	canvas.addEventListener('pointercancel', endPointer);
 	canvas.addEventListener('lostpointercapture', endPointer);
-	if (!touchLayout) return;
 	$('touch-look').onclick = () => {
 		if (info.aimMode === 'inspect') sendKey('Escape', 'Escape', '');
 		else sendMapControl('KeyX', 'x');
@@ -922,6 +1071,7 @@ function setupTouch() {
 		else sendKey('RvipAim', '', '');
 	};
 	$('touch-back').onclick = () => sendKey('Escape', 'Escape', '');
+	$('desktop-wait').onclick = () => sendKey('Period', '.', '');
 	new ResizeObserver(redraw).observe($('map'));
 }
 
@@ -950,15 +1100,15 @@ function updateTouch(i) {
 		: touchLayout && aiming ? (i.aimLabel === 'Throw'
 		? 'Tap a tile to aim the throw. Tap it again or press Throw.'
 		: 'Tap a target to select it. Tap it again or press Fire to shoot.')
-		: touchLayout && inspecting ? 'Tap a tile to examine it.'
+		: inspecting ? click + ' a tile to examine it.'
 		: i.followingRoute ? click + ' the map to stop.'
 		: i.route?.length ? click + ' the destination again to follow the blue route.'
 		: teachHelp ? 'Hold a weapon, wetware icon or stat for a quick explanation.' : '';
 	if (tip.textContent !== help) tip.textContent = help;
 	tip.hidden = !help || !!i.full;
-	if (!touchLayout) return;
 	const wait = $('touch-wait');
 	if (wait) wait.disabled = !atMap || !!i.followingRoute;
+	$('desktop-wait').disabled = !atMap || !!i.followingRoute;
 	$('touch-look').disabled = !atMap && !inspecting && !aiming;
 	$('touch-look').setAttribute('aria-pressed', inspecting);
 	$('touch-menu').disabled = $('touch-inventory').disabled = !atMap && !aiming && !inspecting;
@@ -1248,9 +1398,37 @@ function menu(m) {
 	box.hidden = false;
 	RvipWM.popup(box, { center: true });
 }
+/* The game lists the words that matter in a log ([word, color]); see RvipLogTerms.cs. */
+let logTerms = new Map(), logPattern = null;
+function readableColor(rgb) {   /* a dark key card must stay legible on the dark panel */
+	const parts = [rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255];
+	const light = (.299 * parts[0] + .587 * parts[1] + .114 * parts[2]) / 255;
+	const mix = Math.max(0, (.45 - light) / (1 - light));
+	return 'rgb(' + parts.map(p => Math.round(p + (255 - p) * mix)).join(',') + ')';
+}
+function setLogTerms(terms) {
+	logTerms = new Map(terms.map(([text, rgb]) => [text.toLowerCase(), { text, color: readableColor(rgb) }]));
+	const words = terms.map(([text]) => text).sort((a, b) => b.length - a.length)
+		.map(text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
+	logPattern = words.length ? new RegExp('(?<!\\w-?)(' + words.join('|') + ')(?=s?(?!-?\\w))', 'gi') : null;
+}
+function appendTerms(node, value) {
+	if (!logPattern) { node.append(value); return; }
+	value.split(logPattern).forEach((text, index) => {
+		const term = index % 2 ? logTerms.get(text.replace(/\s+/g, ' ').toLowerCase()) : null;
+		/* names and decks are ordinary words too ("Will", "Storage"): those only count when written with a capital */
+		const plain = !term || (/^[A-Z]/.test(term.text) && /^[a-z]/.test(text));
+		if (plain) { node.append(text); return; }
+		const span = document.createElement('span');
+		span.className = 'log-term';
+		span.style.color = term.color;
+		span.textContent = text;
+		node.append(span);
+	});
+}
 function appendLogText(node, value) {
 	value.split(/£(.)/).forEach((text, index) => {
-		if (index % 2 === 0) node.append(text);
+		if (index % 2 === 0) appendTerms(node, text);
 		else {
 			const emphasis = document.createElement('span');
 			emphasis.className = 'log-emphasis';
@@ -1259,7 +1437,7 @@ function appendLogText(node, value) {
 		}
 	});
 }
-function updateReadLog(lines, keyCards, sceneLines, sceneTitle, finalMessages) {
+function updateReadLog(lines, keyCards, sceneLines, sceneTitle, finalMessages, terms = []) {
 	const dialog = $('read-log');
 	$('review-map').hidden = !finalMessages;
 	if (!lines && !sceneLines) {
@@ -1270,6 +1448,7 @@ function updateReadLog(lines, keyCards, sceneLines, sceneTitle, finalMessages) {
 	const content = JSON.stringify([lines, keyCards, sceneLines, sceneTitle, finalMessages]);
 	if (dialog.open && dialog._content === content) return;
 	dialog._content = content;
+	setLogTerms(terms);
 	const body = $('read-log-lines'), heading = $('read-log-title');
 	body.replaceChildren();
 	heading.textContent = sceneLines ? sceneTitle || 'Station event' : keyCards ? 'Key cards' : 'Logs';
@@ -1305,7 +1484,7 @@ function updateReadLog(lines, keyCards, sceneLines, sceneTitle, finalMessages) {
 	if (keyCards) {
 		for (const text of lines) {
 			const row = document.createElement('p');
-			row.textContent = text;
+			appendLogText(row, text);
 			body.append(row);
 		}
 		if (!dialog.open) dialog.showModal();
@@ -1410,7 +1589,7 @@ function updateTarget(i) {
 	help.setAttribute('aria-label', help.title);
 }
 function update(i) {
-	updateReadLog(i.readLog, i.readingKeyCards, i.sceneLines, i.sceneTitle, i.finalMessages);
+	updateReadLog(i.readLog, i.readingKeyCards, i.sceneLines, i.sceneTitle, i.finalMessages, i.logTerms);
 	$('game').classList.toggle('reviewing-run', !!i.reviewingRun);
 	$('run-review').hidden = !i.reviewingRun;
 	const prompt = i.full ? '' : i.prompt || '';
@@ -1472,7 +1651,7 @@ function syncMapAppearance() {
 function openSettings() {
 	syncMapAppearance();
 	$('touch-sound').checked = L.sound;
-	$('touch-zoom').value = touchZoom;
+	$('touch-zoom').value = mapZoom();
 	$('touch-fullscreen').hidden = !document.fullscreenEnabled;
 	$('touch-fullscreen').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
 	$('touch-settings').showModal();
@@ -1498,7 +1677,6 @@ async function makeWM() {
 	} catch (_) { }
 	applyAppearance();
 	if (upstreamSite) loadFace(L.face);
-	$('chk-sound').checked = L.sound; /* off by default */
 	wm = RvipWM({
 		area: $('game'), menu: $('btn-layout'),
 		wins: [{ id: 'map', title: 'Map' }, { id: 'status', title: 'Status' }, { id: 'msg', title: 'Messages' }, { id: 'inv', title: 'Inventory' }],
@@ -1512,9 +1690,14 @@ async function makeWM() {
 		fontMax: { map: MAPSTEP0 + MAPSTEPS - 1 },
 		onReset: () => { desktopWheelZoom = undefined; L.wm = wm.state(); saveLayout(); redraw(); }
 	});
+	const windowsMenu = document.querySelector('.wm-menu input[name="wm-mode"]')?.closest('.wm-menu');
+	if (windowsMenu) {
+		windowsMenu.querySelectorAll('button').forEach(button => { button.type = 'button'; });
+		$('settings-windows').append(windowsMenu);
+	}
 	wm.apply();
 }
-function bar() {
+function setupControls() {
 	$('target-help').onclick = openTargetInfo;
 	$('tile-debug-copy').onclick = async () => {
 		const report = $('tile-debug-text');
@@ -1565,7 +1748,9 @@ function bar() {
 	$('legacy-colors').onchange = e => { setLegacyColors(e.currentTarget.checked); saveMapAppearance(); };
 	$('mapMarkers').onchange = e => { L.mapMarkers = e.currentTarget.checked; saveMapAppearance(); };
 	$('touch-zoom').onchange = e => {
-		touchZoom = Number(e.currentTarget.value);
+		const zoom = Number(e.currentTarget.value);
+		if (touchLayout) touchZoom = zoom;
+		else desktopWheelZoom = zoom;
 		redraw();
 	};
 	$('touch-fullscreen').onclick = async () => {
@@ -1580,25 +1765,16 @@ function bar() {
 	$('appearance-borders').onchange = e => { L.uiBorders = e.currentTarget.value; saveMapAppearance(); };
 	$('appearance-font').onchange = e => { L.uiFont = e.currentTarget.value; saveMapAppearance(); };
 	$('touch-scene').onclick = () => sendKey('Enter', 'Enter', '');
-	$('touch-sound').onchange = e => {
-		$('chk-sound').checked = e.currentTarget.checked;
-		$('chk-sound').dispatchEvent(new Event('change'));
-	};
-	$('touch-settings').querySelectorAll('[data-action]').forEach(button => {
-		button.onclick = () => {
-			$('touch-settings').close();
-			$(button.dataset.action).click();
-		};
-	});
-	$('read-log').oncancel = event => { event.preventDefault(); closeLog(); };
-	RvipWM.dropdown($('btn-file'), $('menu-file'));
-	RvipWM.dropdown($('btn-audio'), $('menu-audio'));
-	$('chk-sound').onchange = function () {
+	$('touch-sound').onchange = function () {
 		L.sound = this.checked;
-		if (L.sound) RVIPSound.play(['pickup'], .35);
+		unlockSound();
 		saveLayout();
 		this.blur();
 	};
+	$('touch-settings').querySelectorAll('[data-close-settings]').forEach(button => {
+		button.addEventListener('click', () => $('touch-settings').close());
+	});
+	$('read-log').oncancel = event => { event.preventDefault(); closeLog(); };
 	const sel = $('sel-font');
 	sel.hidden = !upstreamSite;
 	RvipWM.fonts.then(() => { RvipWM.fontOptions(sel); sel.value = L.face || ''; }).catch(() => { });
@@ -1607,7 +1783,6 @@ function bar() {
 	$('btn-restart').onclick = () => location.reload();
 	$('review-restart').onclick = () => location.reload();
 	$('review-messages').onclick = () => setMessagesExpanded(true);
-	document.querySelectorAll('#bar button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
 }
 
 /* ---------- test hooks (web/test.mjs): top sprite as ASCII per cell, text runs, menu ---------- */
@@ -1631,7 +1806,7 @@ function gameOver() {
 	setTimeout(() => { $('overlay').hidden = false; }, 300);
 }
 async function main() {
-	bar();
+	setupControls();
 	if (!await isolate()) { app.status('This browser cannot isolate the page (SharedArrayBuffer): the game cannot run.', true); return; }
 	db = await openDB();
 	await makeWM();
@@ -1652,16 +1827,19 @@ async function main() {
 			scr = m.cells;
 			try { info = JSON.parse(m.info); } catch (err) { console.error('info', err); return; }
 			if (!app.running && !ended) { app.running = window.trauma.running = true; app.status(''); $('game').hidden = false; wm.apply(); }
+			cameraArrived();
+			let travel = 0;
 			if (info.full || info.readLog || info.sceneLines) {
 				bulletEffects.length = 0;
 				alertPings.length = 0;
 			} else {
-				queueBulletEffects(info.bullets, previousInfo, previousCells);
+				travel = queueBulletEffects(info.bullets, previousInfo, previousCells);
 				if (info.alertPings?.length) {
 					const start = performance.now();
 					for (const ping of info.alertPings) alertPings.push({ ping, start });
 				}
 			}
+			if (info.sounds) playSounds(info.sounds, travel);
 			update(info); redraw();
 		}
 		else if (m.t === 'started') app.status(sav ? 'Loading the saved run…' : 'Generating the station…');
@@ -1677,10 +1855,6 @@ async function main() {
 			app.status('Saving to browser storage (IndexedDB) failed: ' + err, true);
 		});
 		else if (m.t === 'beacon') { if (upstreamSite) RvipWM.report(m.q); }
-		else if (m.t === 'sound' && L.sound) {
-			const cue = soundCues[m.name];
-			RVIPSound.play([cue?.file || m.name], cue?.volume ?? .5);
-		}
 		else if (m.t === 'delete') delFile(m.name).catch(() => {});
 		else if (m.t === 'quit' || m.t === 'exit') gameOver();
 	};
@@ -1692,6 +1866,7 @@ async function main() {
 	if (L.legacyColors) args.push('legacy-colors');
 	if (upstreamSite && L.name) args.push('name=' + L.name);
 	worker.postMessage({ t: 'init', ring: ring.buffer, files, args });
+	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, unlockSound, { capture: true });
 	window.addEventListener('keydown', onKey);
 	setInterval(requestSave, 300000);   /* timed autosave (the game skips it unless time moved) */
 	document.addEventListener('visibilitychange', () => { if (document.hidden) requestSave(); });
