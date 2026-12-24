@@ -2893,7 +2893,7 @@ namespace RogueBasin
                     continue;
                 }
 
-                Game.MessageQueue.AddMessage(item.SingleItemDescription + " picked up.");
+                Game.MessageQueue.AddMessage((item.SingleItemDescription + " picked up. " + WetwareInfo.Summary(item)).TrimEnd());
 
                 item.OnPickup(player);
                 player.PickUpItem(item);

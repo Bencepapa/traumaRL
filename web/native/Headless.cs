@@ -1,7 +1,7 @@
 /* RVIP ASan substitute: runs TraumaRL natively, headless.
    usage: TraumaNative [seed] [randomkeys]   (env SCRIPT = keys first: chars, ~ Enter, ` Escape, } { arrow down/up, 8246 etc. are
    digits, _ no key for one tick; NOMON=1 removes monsters, MSGS=1 prints new messages; DUMP=1 prints the last screen; TRACE=1 prints each key). Keys come immediately, so every
-   tick of the event loop gets one. LOGS=1 gives the player every log and key card and prints what SCRIPT=____L__ (logs) or SCRIPT=____C__ (cards) shows; GRAPH_TEST=1 (with SAVE=1) checks the save round trip; PICKUP_TEST=1 checks ammo and shield packs; BREACH_TEST=1 checks destructible terrain after reaching the map. Exit 0 = success, 2 = crash. */
+   tick of the event loop gets one. LOGS=1 gives the player every log and key card and prints what SCRIPT=____L__ (logs) or SCRIPT=____C__ (cards) shows; GRAPH_TEST=1 (with SAVE=1) checks the save round trip; PICKUP_TEST=1 checks ammo and shield packs; WETWARE_TEST=1 checks that the wetware does what its help says; BREACH_TEST=1 checks destructible terrain after reaching the map. Exit 0 = success, 2 = crash. */
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,6 +29,7 @@ namespace RogueBasin{
 		}
 		public string WaitKey(int ms){
 			string k;
+			if(Environment.GetEnvironmentVariable("WETWARE_TEST") != null && Game.Base?.RvipAtCmd == true){ WetwareTest(); Finish(0); }
 			if(Environment.GetEnvironmentVariable("PICKUP_TEST") != null && Game.Base?.RvipAtCmd == true){ PickupTest(); Finish(0); }
 			if (Environment.GetEnvironmentVariable("BREACH_TEST") != null && Game.Base?.RvipAtCmd == true)
 			{
@@ -88,6 +89,32 @@ namespace RogueBasin{
 			foreach(var g in p.Inventory.GetItemsOfType<Items.Clue>().Where(c => c.ClueDescription == "").GroupBy(c => c.ParentId)) Console.WriteLine("CLUES " + g.First().ProgressDescription(3) + " | " + g.First().ProgressDescription(g.Count()));
 			foreach(var m in Game.MessageQueue.messageHistory.Reverse().Take(6).Reverse()) Console.WriteLine("MSG " + m);
 			Console.WriteLine("Pickup checks passed.");
+		}
+		/// Every wetware level does what WetwareInfo tells the player.
+		static void WetwareTest(){
+			var d = Game.Dungeon; var p = d.Player; var attacker = d.Monsters.First(m => m is Creatures.Camera || m is Creatures.ComputerNode || m.Hitpoints > 0);
+			void Check(bool ok, string what){ if(!ok) throw new InvalidOperationException(what); }
+			foreach(var ware in p.Inventory.Items.Where(i => WetwareInfo.Summary(i) != null).ToList()) p.Inventory.RemoveItem(ware); // the start kit
+			void On(Type t){ Check(p.EquipWetware(t), t.Name + " does not switch on"); p.CalculateCombatStats(); }
+			foreach(var t in new[]{ typeof(Items.ShieldWare), typeof(Items.AimWare), typeof(Items.BoostWare) })
+				for(int level = 1; level <= 3; level++){
+					var item = (Item)Activator.CreateInstance(t, level); p.Inventory.AddItemNotFromDungeon(item); // lower levels stay in the inventory
+					On(t);
+					Check(ReferenceEquals(p.GetEquippedWetware(), item), t.Name + " v" + level + " is not the one switched on");
+					string help = WetwareInfo.Details(item); Console.WriteLine("HELP " + item.SingleItemDescription + ": " + help);
+					if(item is Items.ShieldWare){ p.Shield = 100; p.ShieldWasDamagedThisTurn = false; p.ApplyDamageToPlayer(60); int lost = 100 - p.Shield; Check(lost == 60 / (level + 1), "ShieldWare v" + level + " lost " + lost); Check(help.Contains((level + 1) + "x"), "ShieldWare help"); }
+					if(item is Items.AimWare){ for(int i = 0; i < 3; i++){ p.AddTurnsInactive(); p.AddTurnsSinceAction(); } Check(Math.Abs(p.CalculateAimBonus() - 1.35 * level) < 0.001, "AimWare bonus " + p.CalculateAimBonus()); }
+					if(item is Items.BoostWare){ Check(p.Speed == 100 * (level + 1), "BoostWare speed " + p.Speed); p.ResetTurnsMoving(); p.AddTurnsMoving(); double left = p.CalculateDamageModifierForAttacksOnPlayer(null); Check(Math.Abs(left - (1 - 0.2 * (level + 1))) < 0.001, "BoostWare dodge " + left);
+						p.CancelBoostDueToAttack(); Check(p.GetEquippedWetware() == null && p.WetwareRechargeTurns(t) == 20, "BoostWare v" + level + " recharge " + p.WetwareRechargeTurns(t)); Check(!p.EquipWetware(t), "BoostWare switched on while recharging");
+						for(int i = 0; i < 20 * WetwareInfo.TicksPerTurn; i++) p.IncrementTurnTime(); Check(p.WetwareRechargeTurns(t) == 0, "BoostWare still recharging"); }
+					if(p.GetEquippedWetware() != null) p.ToggleEquipWetware(t);
+				}
+			foreach(var item in new Item[]{ new Items.BioWare(), new Items.StealthWare() }){ p.Inventory.AddItemNotFromDungeon(item); Console.WriteLine("HELP " + item.SingleItemDescription + ": " + WetwareInfo.Details(item)); }
+			On(typeof(Items.StealthWare)); Check(p.isStealthed(), "StealthWare"); p.CancelStealthDueToAttack(); Check(!p.isStealthed(), "Stealth survives an attack");
+			d.AddItem(new Items.ShieldWare(2), p.LocationLevel, p.LocationMap); d.PickUpItemInSpace();
+			p.Shield = 100; p.Hitpoints = p.MaxHitpoints; p.ShieldWasDamagedThisTurn = p.HitpointsWasDamagedThisTurn = false; p.AddTurnsMoving();
+			On(typeof(Items.ShieldWare)); Console.WriteLine("HIT" + p.DescribeDamageTaken(attacker, 30, 0, p.Shield, p.Hitpoints)); int before = p.Shield, hp = p.Hitpoints; attacker.AttackPlayer(p, 30); Console.WriteLine("HIT" + p.DescribeDamageTaken(attacker, 30, 24, before, hp)); Check(p.Shield < before, "The hit cost no shield"); p.ToggleEquipWetware(typeof(Items.ShieldWare)); p.Shield = 5; attacker.AttackPlayer(p, 30);
+			Check(Game.Base.RvipInventoryJson().Contains("absorbs 4x"), "Inventory shows the wrong level"); Console.WriteLine("Wetware checks passed.");
 		}
 		static void BreachTest()
 		{

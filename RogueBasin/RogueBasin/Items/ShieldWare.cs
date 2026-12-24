@@ -40,7 +40,7 @@ namespace RogueBasin.Items
             LogFile.Log.LogEntryDebug(SingleItemDescription + " equipped", LogDebugLevel.Medium);
             
             Player player = user as Player;
-            player.AddEffect(new PlayerEffects.ShieldEnhance(1));
+            player.AddEffect(new PlayerEffects.ShieldEnhance(level));
 
             return true;
         }

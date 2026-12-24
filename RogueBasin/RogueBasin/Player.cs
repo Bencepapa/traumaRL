@@ -254,22 +254,31 @@ namespace RogueBasin
             return Inventory.GetItemsOfType(wetWareType).Count();
         }
 
+        /// <summary>
+        /// The highest level wetware of this type we hold, the one that gets switched on. Null if we have none.
+        /// </summary>
+        internal Item BestWetware(Type wetwareType)
+        {
+            return Inventory.GetItemsOfType(wetwareType).OrderByDescending(w => WetwareInfo.Level(w)).FirstOrDefault();
+        }
+
         internal bool IsWetwareTypeDisabled(Type wetwareType)
         {
-            var wetwareInInventory = Inventory.GetItemsOfType(wetwareType);
+            return WetwareRechargeTurns(wetwareType) > 0;
+        }
 
-            if (wetwareInInventory.Count() == 0)
-            {
-                return false;
-            }
+        /// <summary>
+        /// Normal-speed turns until this wetware can be switched on again
+        /// </summary>
+        internal int WetwareRechargeTurns(Type wetwareType)
+        {
+            var thisWetware = BestWetware(wetwareType);
+            int ticks;
 
-            var thisWetware = wetwareInInventory.First();
+            if (thisWetware == null || !wetwareDisabledTurns.TryGetValue(thisWetware, out ticks))
+                return 0;
 
-            if (wetwareDisabledTurns.ContainsKey(thisWetware) && wetwareDisabledTurns[thisWetware] > 0)
-            {
-                return true;
-            }
-            return false;
+            return (ticks + WetwareInfo.TicksPerTurn - 1) / WetwareInfo.TicksPerTurn;
         }
 
 
@@ -283,7 +292,7 @@ namespace RogueBasin
                 return;
             }
 
-            var thisWetware = wetwareInInventory.First();
+            var thisWetware = BestWetware(wetwareToDisable);
 
             var currentlyDisableTurns = 0;
 
@@ -817,6 +826,45 @@ namespace RogueBasin
             }
 
             return Math.Max(0.0, damageModifier);
+        }
+
+        /// <summary>
+        /// Says in brackets what an attack did and what reduced it, e.g. " (30 damage, moving with BoostWare v2 -18, hard cover -15: no damage)"
+        /// </summary>
+        internal string DescribeDamageTaken(Monster attacker, int baseDamage, int modifiedDamage, int shieldBefore, int hitpointsBefore)
+        {
+            var parts = new List<string>();
+
+            if (TurnsMoving > 0)
+            {
+                var boost = GetEquippedWetware() as Items.BoostWare;
+                int percent = 20 * (boost != null ? boost.level + 1 : 1);
+                parts.Add((boost != null ? "moving with " + boost.SingleItemDescription : "moving") + " -" + percent + "%");
+            }
+
+            var cover = GetPlayerCover(attacker);
+            if (cover.Item1 > 0) parts.Add("hard cover -50%");
+            if (cover.Item2 > 0) parts.Add("soft cover -10%");
+
+            string result;
+            if (modifiedDamage <= 0)
+                result = "no damage";
+            else
+            {
+                int shieldLoss = shieldBefore - Shield, hitpointLoss = hitpointsBefore - Hitpoints;
+                var losses = new List<string>();
+                if (shieldLoss > 0)
+                {
+                    var ware = GetEquippedWetware() as Items.ShieldWare;
+                    losses.Add("shield -" + shieldLoss + (ware != null ? " with " + ware.SingleItemDescription : ""));
+                }
+                if (hitpointLoss > 0) losses.Add("HP -" + hitpointLoss);
+                if (Shield == 0 && hitpointLoss == 0) losses.Add("the failing shield stops the rest");
+                if (losses.Count == 0) losses.Add("the shield stops it");
+                result = string.Join(", ", losses);
+            }
+
+            return " (" + baseDamage + " damage" + (parts.Count > 0 ? ", " + string.Join(", ", parts) : "") + ": " + result + ")";
         }
 
         public Tuple<int, int> GetPlayerCover()
@@ -1605,41 +1653,7 @@ namespace RogueBasin
                 return false;
             }
 
-            Item wetwareToEquip = wetwareOfTypeInInventory[0];
-            IEnumerable<Item> wetwareToFind;
-
-            if (wetwareTypeToEquip == typeof(Items.ShieldWare))
-            {
-                wetwareToFind = wetwareOfTypeInInventory.Cast<Items.ShieldWare>().Where(s => s.level == 3);
-                if (!wetwareToFind.Any())
-                    wetwareToFind = wetwareOfTypeInInventory.Cast<Items.ShieldWare>().Where(s => s.level == 2);
-                if (!wetwareToFind.Any())
-                    wetwareToFind = wetwareOfTypeInInventory.Cast<Items.ShieldWare>().Where(s => s.level == 1);
-
-                wetwareToEquip = wetwareToFind.First();
-            }
-
-            if (wetwareTypeToEquip == typeof(Items.BoostWare))
-            {
-                wetwareToFind = wetwareOfTypeInInventory.Cast<Items.BoostWare>().Where(s => s.level == 3);
-                if (!wetwareToFind.Any())
-                    wetwareToFind = wetwareOfTypeInInventory.Cast<Items.BoostWare>().Where(s => s.level == 2);
-                if (!wetwareToFind.Any())
-                    wetwareToFind = wetwareOfTypeInInventory.Cast<Items.BoostWare>().Where(s => s.level == 1);
-
-                wetwareToEquip = wetwareToFind.First();
-            }
-
-            if (wetwareTypeToEquip == typeof(Items.AimWare))
-            {
-                wetwareToFind = wetwareOfTypeInInventory.Cast<Items.AimWare>().Where(s => s.level == 3);
-                if (!wetwareToFind.Any())
-                    wetwareToFind = wetwareOfTypeInInventory.Cast<Items.AimWare>().Where(s => s.level == 2);
-                if (!wetwareToFind.Any())
-                    wetwareToFind = wetwareOfTypeInInventory.Cast<Items.AimWare>().Where(s => s.level == 1);
-
-                wetwareToEquip = wetwareToFind.First();
-            }
+            Item wetwareToEquip = BestWetware(wetwareTypeToEquip);
 
             //Check if it is disabled
 
@@ -1648,6 +1662,7 @@ namespace RogueBasin
                 if (wetwareDisabledTurns[wetwareToEquip] > 0)
                 {
                     LogFile.Log.LogEntryDebug("Can't enable wetware, is disabled for " + wetwareDisabledTurns[wetwareToEquip] + "turns", LogDebugLevel.Medium);
+                    Game.MessageQueue.AddMessage(wetwareToEquip.SingleItemDescription + " is recharging: " + WetwareRechargeTurns(wetwareTypeToEquip) + " turns left.");
                     return false;
                 }
             }
@@ -1665,6 +1680,7 @@ namespace RogueBasin
             wetwareToEquip.IsEquipped = true;
             wetwareSlot.equippedItem = wetwareToEquip;
             wetwareToEquipAsEquippable.Equip(this);
+            Game.MessageQueue.AddMessage(wetwareToEquip.SingleItemDescription + " on. " + WetwareInfo.Summary(wetwareToEquip));
 
             return true;
         }
@@ -2707,6 +2723,7 @@ namespace RogueBasin
 
                 if (Energy == 0)
                 {
+                    Game.MessageQueue.AddMessage("Out of energy: " + ((Item)equippedWetware).SingleItemDescription + " switches off.");
                     UnequipWetware();
                     DisableEnergyRecharge();
                 }

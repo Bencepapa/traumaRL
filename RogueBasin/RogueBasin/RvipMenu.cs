@@ -15,7 +15,7 @@ namespace RogueBasin
     {
         class RvipEntry
         {
-            public string Label, KeyName; public int Rgb = 0xC0C0C0; public bool Header;
+            public string Label, KeyName, Details; public int Rgb = 0xC0C0C0; public bool Header;
             public KeyboardEventArgs Run;            // command key to run, or
             public Func<RvipMenu> Sub;               // a sub-menu (item list, item actions)
             public RvipEntry Main;                   // item list: the item's main action
@@ -90,7 +90,7 @@ namespace RogueBasin
             foreach (var kv in ItemMapping.WetwareMapping)
             {
                 if (!p.IsWetwareTypeAvailable(kv.Value)) continue;
-                var it = p.Inventory.GetItemsOfType(kv.Value).First();
+                var it = p.BestWetware(kv.Value);
                 bool on = eqWare != null && eqWare.GetType() == kv.Value, off = p.IsWetwareTypeDisabled(kv.Value);
                 var acts = new List<RvipEntry>();
                 if (!off) acts.Add(new RvipEntry { Label = on ? "Switch off" : "Switch on", KeyName = kv.Key.ToString(), Run = RvipKey(Key.A + (kv.Key - 'a'), kv.Key.ToString()) });
@@ -120,7 +120,8 @@ namespace RogueBasin
             var c = it.GetColour();
             var e = new RvipEntry { Label = it.SingleItemDescription + state, KeyName = key, Rgb = (c.R << 16) | (c.G << 8) | c.B, Main = acts.FirstOrDefault() };
             string title = it.SingleItemDescription;
-            e.Sub = () => { var s = new RvipMenu { Title = title }; if (acts.Count == 0) s.Rows.Add(RvipHeader("(no action now)")); s.Rows.AddRange(acts); return s; };
+            e.Details = WetwareInfo.Details(it);
+            e.Sub = () => { var s = new RvipMenu { Title = title }; if (WetwareInfo.Summary(it) is string info) s.Rows.Add(RvipHeader(info)); if (acts.Count == 0) s.Rows.Add(RvipHeader("(no action now)")); s.Rows.AddRange(acts); return s; };
             return e;
         }
 
@@ -157,7 +158,7 @@ namespace RogueBasin
             {
                 var r = m.Rows[i];
                 if (i > 0) sb.Append(',');
-                sb.Append('[').Append(RvipJson(r.Label)).Append(',').Append(RvipJson(r.KeyName ?? "")).Append(',').Append(r.Rgb).Append(',').Append(r.Header ? 1 : 0).Append(']');
+                sb.Append('[').Append(RvipJson(r.Label)).Append(',').Append(RvipJson(r.KeyName ?? "")).Append(',').Append(r.Rgb).Append(',').Append(r.Header ? 1 : 0).Append(r.Details == null ? "" : "," + RvipJson(r.Details)).Append(']');
             }
             return sb.Append(']').ToString();
         }

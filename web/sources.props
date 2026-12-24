@@ -238,6 +238,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RogueBase.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/AutoExplore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RvipMenu.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/WetwareInfo.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RoomFilling.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RoomRouting.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../RogueBasin/RogueBasin/RoomTemplateLoader.cs" />

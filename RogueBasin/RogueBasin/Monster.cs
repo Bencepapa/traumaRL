@@ -567,6 +567,7 @@ namespace RogueBasin
             if (damage > 0)
             {
                 int monsterOrigHP = player.Hitpoints;
+                int origShield = player.Shield;
 
                 var modifiedDamaged = (int)Math.Floor(player.CalculateDamageModifierForAttacksOnPlayer(this) * damage);
 
@@ -589,7 +590,7 @@ namespace RogueBasin
 
                 string combatResultsMsg3 = "MvP " + this.Representation + " Dam: base: " + damage + " mod: " + modifiedDamaged + " HP: " + monsterOrigHP + "->" + player.Hitpoints + " injured";
                 //string playerMsg3 = "The " + this.SingleDescription + " hits you.";
-                string playerMsg3 = HitsPlayerCombatString();
+                string playerMsg3 = HitsPlayerCombatString() + player.DescribeDamageTaken(this, damage, modifiedDamaged, origShield, monsterOrigHP);
                 Game.MessageQueue.AddMessage(playerMsg3);
                 LogFile.Log.LogEntryDebug(combatResultsMsg3, LogDebugLevel.Medium);
 
