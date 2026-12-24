@@ -1166,13 +1166,6 @@ const weaponHelp = {
 	8: 'Draws nearby robots toward the sound.',
 	9: 'A consumable that restores health.'
 };
-const wetwareHelp = {
-	a: 'Improves your accuracy.',
-	s: 'Enhances your shield.',
-	d: 'Makes you harder to detect.',
-	z: 'Boosts your speed.',
-	c: 'Provides biological protection.'
-};
 function addContextHelp(element, open) {
 	let timer, origin, opened = false;
 	const cancel = () => { clearTimeout(timer); origin = null; };
@@ -1211,7 +1204,7 @@ function makeEquipmentGroup(slots, weapon) {
 		addContextHelp(button, () => {
 			const name = button.getAttribute('aria-label');
 			if (!name || name.startsWith('Unavailable weapon slot')) return;
-			const description = weapon ? weaponHelp[key] : wetwareHelp[key] + ' Uses energy while active.';
+			const description = weapon ? weaponHelp[key] : (info.inv || []).find(row => row[1] === key)?.[4] || '';
 			showInfo(name, weapon ? '' : 'Wetware', description);
 		});
 		button.onclick = () => {
